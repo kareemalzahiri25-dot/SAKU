@@ -106,4 +106,23 @@ class DefaultDataRepositoryTest {
         // Must NOT touch Dana Darurat even though both t6 and Dana Darurat have CategoryType.GENERAL
         assertEquals(initialEmergencySpent, afterDelete.first { it.name == "Dana Darurat" }.spent)
     }
+
+    @Test
+    fun buildDashboardSummary_exposesAllActivePocketsWithAccurateCompactLimits() {
+        val repo = DefaultDataRepository()
+        val initialDashboard = repo.dashboardData.value
+        assertEquals(repo.pocketsData.value.pockets.size, initialDashboard.pockets.size)
+
+        repo.addPocket(
+            name = "Liburan Akhir Tahun",
+            category = PocketCategory.KEINGINAN,
+            limit = 1_500_000L
+        )
+
+        val updatedDashboard = repo.dashboardData.value
+        assertEquals(repo.pocketsData.value.pockets.size, updatedDashboard.pockets.size)
+        val added = updatedDashboard.pockets.find { it.name == "Liburan Akhir Tahun" }
+        assertNotNull(added)
+        assertEquals("Rp 0 / 1,5 Jt", added!!.spentText)
+    }
 }

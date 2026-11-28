@@ -28,4 +28,21 @@ class MainScreenTest {
   fun balance_exists() {
     composeTestRule.onNodeWithText("Total Saldo Anda").assertExists()
   }
+
+  @Test
+  fun pocketsCarousel_showsRemainingAndLimit() {
+    composeTestRule.onNodeWithText("Kantong Saya").assertExists()
+    composeTestRule.onNodeWithText("Makan & Minum").assertExists()
+    composeTestRule.onNodeWithText("Rp 450.000").assertExists()
+    composeTestRule.onNodeWithText("tersisa dari Rp 1,5 Jt").assertExists()
+  }
+
+  @Test
+  fun bottomNavigation_rendersAllFiveItems() {
+    composeTestRule.onNodeWithText("Beranda").assertExists()
+    composeTestRule.onNodeWithText("Kantong").assertExists()
+    composeTestRule.onNodeWithText("Tambah").assertExists()
+    composeTestRule.onNodeWithText("Laporan").assertExists()
+    composeTestRule.onNodeWithText("Profil").assertExists()
+  }
 }

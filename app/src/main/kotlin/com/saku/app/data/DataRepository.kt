@@ -377,9 +377,9 @@ class DefaultDataRepository internal constructor() : DataRepository {
         val totalExpense = txs.filter { it.isExpense }.sumOf { Math.abs(it.amount) }
         val balance = (3250000L + totalIncome - totalExpense).coerceAtLeast(0L)
 
-        // Convert top pockets for Dashboard display
-        val dashboardPockets = _pocketsList.value.take(3).map { p ->
-            val limitDisplay = if (p.limit >= 1000000) "${p.limit / 1000000} Jt" else "${p.limit / 1000}rb"
+        // Convert active pockets for Dashboard horizontal carousel display
+        val dashboardPockets = _pocketsList.value.map { p ->
+            val limitDisplay = formatCompactLimit(p.limit)
             PocketItem(
                 id = p.id,
                 name = p.name,
@@ -741,4 +741,16 @@ private fun formatThousand(value: Long): String {
     val symbols = DecimalFormatSymbols(Locale("id", "ID"))
     symbols.groupingSeparator = '.'
     return DecimalFormat("#,###", symbols).format(value)
+}
+
+private fun formatCompactLimit(value: Long): String {
+    return when {
+        value >= 1_000_000L -> {
+            val whole = value / 1_000_000L
+            val remainderTenths = (value % 1_000_000L) / 100_000L
+            if (remainderTenths > 0L) "$whole,$remainderTenths Jt" else "$whole Jt"
+        }
+        value >= 1_000L -> "${value / 1_000L}rb"
+        else -> value.toString()
+    }
 }
