@@ -579,7 +579,7 @@ private fun CashflowStatTile(
 }
 
 @Composable
-private fun AutoFitSingleLineText(
+internal fun AutoFitSingleLineText(
     text: String,
     color: Color,
     maxFontSize: TextUnit,

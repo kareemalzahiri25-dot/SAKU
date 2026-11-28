@@ -68,6 +68,17 @@ interface DataRepository {
         yieldText: String = "+5.0%"
     )
 
+    fun updateAsset(
+        id: String,
+        name: String,
+        institution: String,
+        amount: Long,
+        assetClass: AssetClass,
+        yieldText: String
+    ) {}
+
+    fun deleteAsset(id: String) {}
+
     fun updateUserName(name: String)
 
     fun exportTransactionsCsv(
@@ -636,6 +647,15 @@ class DefaultDataRepository internal constructor() : DataRepository {
         recomputeState()
     }
 
+    private fun assetClassStyle(assetClass: AssetClass): Quad<Color, Color, Color, Color> {
+        return when (assetClass) {
+            AssetClass.CASH -> Quad(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFF2563EB), Color(0xFFEFF6FF))
+            AssetClass.EMERGENCY -> Quad(SakuEmerald, Color(0xFFECFDF5), SakuEmerald, Color(0xFFECFDF5))
+            AssetClass.INVESTMENT -> Quad(Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFD97706), Color(0xFFFEF3C7))
+            AssetClass.CASH_RESERVE -> Quad(Color(0xFF7C3AED), Color(0xFFF5F3FF), Color(0xFF7C3AED), Color(0xFFF5F3FF))
+        }
+    }
+
     override fun addAsset(
         name: String,
         institution: String,
@@ -644,12 +664,7 @@ class DefaultDataRepository internal constructor() : DataRepository {
         yieldText: String
     ) {
         val newId = "a_${System.currentTimeMillis()}"
-        val (badgeColor, badgeBg, accentColor, bgColor) = when (assetClass) {
-            AssetClass.CASH -> Quad(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFF2563EB), Color(0xFFEFF6FF))
-            AssetClass.EMERGENCY -> Quad(SakuEmerald, Color(0xFFECFDF5), SakuEmerald, Color(0xFFECFDF5))
-            AssetClass.INVESTMENT -> Quad(Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFD97706), Color(0xFFFEF3C7))
-            AssetClass.CASH_RESERVE -> Quad(Color(0xFF7C3AED), Color(0xFFF5F3FF), Color(0xFF7C3AED), Color(0xFFF5F3FF))
-        }
+        val (badgeColor, badgeBg, accentColor, bgColor) = assetClassStyle(assetClass)
 
         val newAsset = AssetItem(
             id = newId,
@@ -665,6 +680,40 @@ class DefaultDataRepository internal constructor() : DataRepository {
             assetClass = assetClass
         )
         _assetsList.value = _assetsList.value + newAsset
+        recomputeState()
+    }
+
+    override fun updateAsset(
+        id: String,
+        name: String,
+        institution: String,
+        amount: Long,
+        assetClass: AssetClass,
+        yieldText: String
+    ) {
+        val (badgeColor, badgeBg, accentColor, bgColor) = assetClassStyle(assetClass)
+        _assetsList.value = _assetsList.value.map { asset ->
+            if (asset.id == id) {
+                asset.copy(
+                    name = name.ifBlank { asset.name },
+                    institution = institution.ifBlank { asset.institution },
+                    amount = amount.coerceAtLeast(0L),
+                    badgeText = yieldText.ifBlank { asset.badgeText },
+                    badgeColor = badgeColor,
+                    badgeBg = badgeBg,
+                    accentColor = accentColor,
+                    bgColor = bgColor,
+                    assetClass = assetClass
+                )
+            } else {
+                asset
+            }
+        }
+        recomputeState()
+    }
+
+    override fun deleteAsset(id: String) {
+        _assetsList.value = _assetsList.value.filterNot { it.id == id }
         recomputeState()
     }
 

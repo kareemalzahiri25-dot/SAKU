@@ -125,4 +125,31 @@ class DefaultDataRepositoryTest {
         assertNotNull(added)
         assertEquals("Rp 0 / 1,5 Jt", added!!.spentText)
     }
+
+    @Test
+    fun updateAndDeleteAsset_recomputesNetWorthAndShares() {
+        val repo = DefaultDataRepository()
+        val target = repo.assetsData.value.assets.first { it.assetClass == AssetClass.CASH }
+        val initialNetWorth = repo.assetsData.value.totalNetWorth
+
+        repo.updateAsset(
+            id = target.id,
+            name = "Rekening Tabungan Utama",
+            institution = "Bank BCA Prioritas",
+            amount = target.amount + 5_000_000L,
+            assetClass = AssetClass.CASH,
+            yieldText = "Kas Likuid"
+        )
+
+        val updated = repo.assetsData.value
+        assertEquals(initialNetWorth + 5_000_000L, updated.totalNetWorth)
+        assertEquals("Rekening Tabungan Utama", updated.assets.first { it.id == target.id }.name)
+        assertEquals(100, updated.assets.sumOf { it.sharePercent })
+
+        repo.deleteAsset(target.id)
+        val afterDelete = repo.assetsData.value
+        assertNull(afterDelete.assets.find { it.id == target.id })
+        assertEquals(initialNetWorth - target.amount, afterDelete.totalNetWorth)
+        assertEquals(100, afterDelete.assets.sumOf { it.sharePercent })
+    }
 }
