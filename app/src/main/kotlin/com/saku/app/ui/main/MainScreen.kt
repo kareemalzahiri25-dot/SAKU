@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -70,13 +71,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -354,10 +359,10 @@ fun DashboardHeader(
 @Composable
 fun FlowArrowIcon(
     isIncome: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier.size(13.dp)
 ) {
     val arrowColor = if (isIncome) Color(0xFF34D399) else Color(0xFFFCA5A5)
-    Canvas(modifier = modifier.size(13.dp)) {
+    Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val strokeWidth = 1.8.dp.toPx()
@@ -463,7 +468,7 @@ fun HeroBalanceCard(
 
                 IconButton(
                     onClick = onToggleVisibility,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = if (isVisible) SakuIcons.Eye else SakuIcons.EyeOff),
@@ -474,109 +479,165 @@ fun HeroBalanceCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Main Balance Number
-            Text(
+            // Main Balance Number (auto-fits on narrow screens or large balances)
+            AutoFitSingleLineText(
                 text = if (isVisible) formatRupiah(totalBalance) else "••••••••••••",
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
                 color = Color.White,
+                maxFontSize = 30.sp,
+                minFontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.5).sp,
-                style = TextStyle(fontFeatureSettings = "tnum")
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Flow Summary Box (Pemasukan & Pengeluaran)
+            // Flow Stat Tiles (Option 1: Compact inline header + full-width tabular amount)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF1A5A45), RoundedCornerShape(14.dp))
-                    .border(1.dp, Color(0xFF2B775E), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Inflow (Pemasukan)
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .background(Color(0xFF226B54), RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        FlowArrowIcon(isIncome = true)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f, fill = false)) {
-                        Text(
-                            text = strings.monthlyIncome,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color(0xFFD1FAE5),
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isVisible) "+${formatRupiah(Math.abs(totalIncome))}" else "••••••",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF34D399),
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // Centered Vertical Divider with Balanced Spacing
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .width(1.dp)
-                        .height(28.dp)
-                        .background(Color(0xFF2B775E))
+                CashflowStatTile(
+                    label = strings.monthlyIncome,
+                    amountText = if (isVisible) "+${formatRupiah(Math.abs(totalIncome))}" else "••••••",
+                    isIncome = true,
+                    badgeBg = Color(0xFF226B54),
+                    labelColor = Color(0xFFD1FAE5),
+                    amountColor = Color(0xFF34D399),
+                    modifier = Modifier.weight(1f)
                 )
 
-                // Outflow (Pengeluaran)
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .background(Color(0xFF522932), RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        FlowArrowIcon(isIncome = false)
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f, fill = false)) {
-                        Text(
-                            text = strings.monthlyExpense,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color(0xFFFFE4E6),
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (isVisible) "-${formatRupiah(Math.abs(totalExpense))}" else "••••••",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFF87171),
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                CashflowStatTile(
+                    label = strings.monthlyExpense,
+                    amountText = if (isVisible) "-${formatRupiah(Math.abs(totalExpense))}" else "••••••",
+                    isIncome = false,
+                    badgeBg = Color(0xFF522932),
+                    labelColor = Color(0xFFFFE4E6),
+                    amountColor = Color(0xFFFCA5A5),
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun CashflowStatTile(
+    label: String,
+    amountText: String,
+    isIncome: Boolean,
+    badgeBg: Color,
+    labelColor: Color,
+    amountColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .background(Color(0xFF185642), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF287259), RoundedCornerShape(16.dp))
+            .padding(12.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .background(badgeBg, RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                FlowArrowIcon(
+                    isIncome = isIncome,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        AutoFitSingleLineText(
+            text = amountText,
+            color = amountColor,
+            maxFontSize = 14.sp,
+            minFontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun AutoFitSingleLineText(
+    text: String,
+    color: Color,
+    maxFontSize: TextUnit,
+    minFontSize: TextUnit,
+    fontWeight: FontWeight,
+    letterSpacing: TextUnit = TextUnit.Unspecified,
+    modifier: Modifier = Modifier
+) {
+    val textMeasurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = constraints.maxWidth
+        val density = LocalDensity.current
+        val fittedFontSize = remember(
+            text,
+            maxWidthPx,
+            maxFontSize,
+            minFontSize,
+            fontWeight,
+            letterSpacing,
+            density.density,
+            density.fontScale
+        ) {
+            if (maxWidthPx == Constraints.Infinity || maxWidthPx <= 0) {
+                maxFontSize
+            } else {
+                var sizeSp = maxFontSize.value
+                val minSp = minFontSize.value
+                while (sizeSp > minSp) {
+                    val measured = textMeasurer.measure(
+                        text = text,
+                        style = TextStyle(
+                            fontSize = sizeSp.sp,
+                            fontWeight = fontWeight,
+                            letterSpacing = letterSpacing,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        constraints = Constraints(maxWidth = maxWidthPx)
+                    )
+                    if (!measured.didOverflowWidth) break
+                    sizeSp = (sizeSp - 0.5f).coerceAtLeast(minSp)
+                }
+                sizeSp.sp
+            }
+        }
+
+        Text(
+            text = text,
+            fontSize = fittedFontSize,
+            fontWeight = fontWeight,
+            color = color,
+            letterSpacing = letterSpacing,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

@@ -30,6 +30,12 @@ class MainScreenTest {
   }
 
   @Test
+  fun heroBalanceCard_rendersFullIncomeAndExpenseValues() {
+    composeTestRule.onNodeWithText("+Rp 6.800.000").assertExists()
+    composeTestRule.onNodeWithText("-Rp 3.250.000").assertExists()
+  }
+
+  @Test
   fun pocketsCarousel_showsRemainingAndLimit() {
     composeTestRule.onNodeWithText("Kantong Saya").assertExists()
     composeTestRule.onNodeWithText("Makan & Minum").assertExists()
