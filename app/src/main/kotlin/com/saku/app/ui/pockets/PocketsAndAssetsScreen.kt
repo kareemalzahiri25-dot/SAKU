@@ -51,7 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
@@ -82,6 +86,7 @@ import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.localization.localizeStatus
 import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.SakuBottomNavigation
+import com.saku.app.ui.main.formatCompactRupiah
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuAmber
@@ -220,10 +225,10 @@ fun PocketsAndAssetsScreen(
             // 3. TAB CONTENT
             if (selectedTab == 0) {
                 // ==========================================
-                // TAB 0: KANTONG ANGGARAN (Budget Envelopes)
+                // TAB 0: KANTONG ANGGARAN (Gauge Hero & 2-Column Envelope Grid)
                 // ==========================================
 
-                // Total Budget Overview Card
+                // Budget Health Gauge Hero Card
                 item {
                     TotalBudgetOverviewCard(
                         data = pocketsData,
@@ -231,7 +236,7 @@ fun PocketsAndAssetsScreen(
                     )
                 }
 
-                // Category Filter Chips (edge-to-edge scrollable without right clipping)
+                // Category Filter Chips with counts (edge-to-edge scrollable)
                 item {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -240,6 +245,11 @@ fun PocketsAndAssetsScreen(
                     ) {
                         items(PocketCategory.values()) { cat ->
                             val isSelected = selectedCategory == cat
+                            val count = if (cat == PocketCategory.ALL) {
+                                pocketsData.pockets.size
+                            } else {
+                                pocketsData.pockets.count { it.category == cat }
+                            }
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 38.dp)
@@ -255,10 +265,11 @@ fun PocketsAndAssetsScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = strings.localizePocketCategory(cat),
+                                    text = "${strings.localizePocketCategory(cat)} ($count)",
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (isSelected) sakuColors.chipActiveText else sakuColors.textSecondary,
+                                    style = TabularStyle,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -267,7 +278,7 @@ fun PocketsAndAssetsScreen(
                     }
                 }
 
-                // Filtered Pockets List
+                // Filtered Pockets Grid (2 columns + trailing Create Pocket tile)
                 val filteredPockets = if (selectedCategory == PocketCategory.ALL) {
                     pocketsData.pockets
                 } else {
@@ -288,12 +299,35 @@ fun PocketsAndAssetsScreen(
                         )
                     }
                 } else {
-                    items(filteredPockets, key = { it.id }) { pocket ->
-                        DetailedPocketCard(
-                            pocket = pocket,
-                            onClick = { editingPocket = pocket },
-                            modifier = Modifier.padding(horizontal = 20.dp)
-                        )
+                    val gridRows = (filteredPockets.map<PocketDetailItem, PocketDetailItem?> { it } + null).chunked(2)
+                    items(
+                        items = gridRows,
+                        key = { row -> row.joinToString("_") { it?.id ?: "create_pocket_tile" } }
+                    ) { rowCells ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowCells.forEach { cell ->
+                                if (cell != null) {
+                                    DetailedPocketCard(
+                                        pocket = cell,
+                                        onClick = { editingPocket = cell },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    CreatePocketGridTile(
+                                        onClick = onNavigateToCreatePocket,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            if (rowCells.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             } else {
@@ -610,8 +644,24 @@ private fun EmptySectionStateCard(
 }
 
 // ==========================================
-// KANTONG SUB-COMPONENTS
+// KANTONG SUB-COMPONENTS (Gauge Hero & Bento Grid)
 // ==========================================
+private enum class PocketHealthFilter {
+    SAFE,
+    WARNING,
+    OVER
+}
+
+private fun pocketHealthStatus(spent: Long, limit: Long): PocketHealthFilter {
+    if (limit <= 0L) return PocketHealthFilter.SAFE
+    val ratio = spent.toFloat() / limit.toFloat()
+    return when {
+        spent > limit || ratio >= 1.0f -> PocketHealthFilter.OVER
+        ratio >= 0.8f -> PocketHealthFilter.WARNING
+        else -> PocketHealthFilter.SAFE
+    }
+}
+
 @Composable
 fun TotalBudgetOverviewCard(
     data: PocketsOverviewData,
@@ -621,159 +671,98 @@ fun TotalBudgetOverviewCard(
     val isDark = sakuColors.isDark
     val isOver = data.percentUsed >= 100
     val isWarn = !isOver && data.percentUsed >= 80
-    val badgeBg = when {
-        isOver -> if (isDark) SakuExpenseRed.copy(alpha = 0.22f) else Color(0xFFFFE4E6)
-        isWarn -> if (isDark) SakuAmber.copy(alpha = 0.22f) else Color(0xFFFEF3C7)
-        else -> sakuColors.pillBg
-    }
-    val badgeText = when {
-        isOver -> if (isDark) Color(0xFFFCA5A5) else SakuExpenseRed
-        isWarn -> if (isDark) Color(0xFFFBBF24) else SakuAmber
-        else -> sakuColors.pillText
-    }
-    val barColor = when {
+    val gaugeColor = when {
         isOver -> if (isDark) Color(0xFFF87171) else SakuExpenseRed
         isWarn -> if (isDark) Color(0xFFFBBF24) else SakuAmber
-        else -> sakuColors.title
+        else -> if (isDark) SakuEmeraldLight else SakuEmerald
     }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-            .background(sakuColors.surface, RoundedCornerShape(20.dp))
-            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+            .shadow(elevation = 2.dp, shape = RoundedCornerShape(22.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.surface, RoundedCornerShape(22.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(22.dp))
             .padding(20.dp)
     ) {
-        Column {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Circular Budget Gauge
+            Box(
+                modifier = Modifier.size(76.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = strings.totalBudget,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = sakuColors.textSecondary
-                )
-
-                Box(
-                    modifier = Modifier
-                        .background(badgeBg, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${data.percentUsed}% ${strings.usedPercentSuffix}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = badgeText,
-                        style = TabularStyle,
-                        maxLines = 1,
-                        softWrap = false
+                val sweep = (data.percentUsed.coerceIn(0, 100) / 100f) * 360f
+                val trackColor = sakuColors.trackBg
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeWidth = 8.dp.toPx()
+                    val inset = strokeWidth / 2f
+                    val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                    val arcOffset = Offset(inset, inset)
+                    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    drawArc(
+                        color = trackColor,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = arcOffset,
+                        size = arcSize,
+                        style = stroke
                     )
+                    if (sweep > 0f) {
+                        drawArc(
+                            color = gaugeColor,
+                            startAngle = -90f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = arcOffset,
+                            size = arcSize,
+                            style = stroke
+                        )
+                    }
                 }
+
+                Text(
+                    text = "${data.percentUsed}%",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.textDark,
+                    style = TabularStyle,
+                    maxLines = 1
+                )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            AutoFitSingleLineText(
-                text = formatRupiah(data.totalBudget),
-                color = sakuColors.textDark,
-                maxFontSize = 26.sp,
-                minFontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Smooth Progress Bar Track without trailing stop dot
-            LinearProgressIndicator(
-                progress = { (data.percentUsed / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = barColor,
-                trackColor = sakuColors.trackBg,
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {}
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Two In-Card Status Pills
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Terpakai Pill
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (sakuColors.isDark) Color(0xFF1B4234) else Color(0xFFF9F8F3), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(SakuAmber, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.usedBudget,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = sakuColors.textSecondary,
-                            maxLines = 1
-                        )
-                        AutoFitSingleLineText(
-                            text = formatRupiah(data.usedAmount),
-                            color = sakuColors.textDark,
-                            maxFontSize = 13.sp,
-                            minFontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // Sisa Kuota Pill
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(sakuColors.pillBg, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .background(SakuEmerald, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.remainingQuota,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = sakuColors.textSecondary,
-                            maxLines = 1
-                        )
-                        AutoFitSingleLineText(
-                            text = formatRupiah(data.remainingQuota),
-                            color = sakuColors.pillText,
-                            maxFontSize = 13.sp,
-                            minFontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+            // Remaining Quota & Total Budget Summary
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.remainingQuotaThisMonth,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = sakuColors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                AutoFitSingleLineText(
+                    text = formatRupiah(data.remainingQuota),
+                    color = sakuColors.title,
+                    maxFontSize = 24.sp,
+                    minFontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                AutoFitSingleLineText(
+                    text = "${strings.usedBudget} ${formatRupiah(data.usedAmount)} / ${formatRupiah(data.totalBudget)}",
+                    color = sakuColors.textSecondary,
+                    maxFontSize = 11.5.sp,
+                    minFontSize = 9.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -786,6 +775,7 @@ fun DetailedPocketCard(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
     val isDark = sakuColors.isDark
     val iconTint = adaptiveAccentColor(pocket.accentColor, isDark)
     val iconBg = if (isDark) pocket.accentColor.copy(alpha = 0.18f) else pocket.bgColor
@@ -799,87 +789,69 @@ fun DetailedPocketCard(
         }
 
     val ratio = if (pocket.limit > 0L) pocket.spent.toFloat() / pocket.limit.toFloat() else 0f
-    val isOverbudget = pocket.limit > 0L && (pocket.spent > pocket.limit || ratio >= 1.0f)
-    val isWarning = !isOverbudget && ratio >= 0.8f
-    val barColor = when {
-        isOverbudget -> if (isDark) Color(0xFFF87171) else SakuExpenseRed
-        isWarning -> if (isDark) Color(0xFFFBBF24) else SakuAmber
-        else -> iconTint
+    val percentUsed = (ratio * 100f).toInt().coerceAtLeast(0)
+    val health = pocketHealthStatus(pocket.spent, pocket.limit)
+    val isOverbudget = health == PocketHealthFilter.OVER
+    val isWarning = health == PocketHealthFilter.WARNING
+
+    val barColor = when (health) {
+        PocketHealthFilter.OVER -> if (isDark) Color(0xFFF87171) else SakuExpenseRed
+        PocketHealthFilter.WARNING -> if (isDark) Color(0xFFFBBF24) else SakuAmber
+        PocketHealthFilter.SAFE -> iconTint
+    }
+    val cardBorderColor = when (health) {
+        PocketHealthFilter.OVER -> barColor.copy(alpha = 0.65f)
+        PocketHealthFilter.WARNING -> barColor.copy(alpha = 0.5f)
+        PocketHealthFilter.SAFE -> sakuColors.border
     }
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .shadow(elevation = 2.dp, shape = RoundedCornerShape(18.dp), spotColor = sakuColors.cardShadow)
-            .clip(RoundedCornerShape(18.dp))
+            .heightIn(min = 160.dp)
+            .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+            .clip(RoundedCornerShape(20.dp))
             .background(sakuColors.surface)
             .border(
-                width = 1.dp,
-                color = if (isOverbudget) barColor.copy(alpha = 0.4f) else sakuColors.border,
-                shape = RoundedCornerShape(18.dp)
+                width = if (isOverbudget || isWarning) 1.25.dp else 1.dp,
+                color = cardBorderColor,
+                shape = RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onClick)
-            .padding(16.dp)
+            .padding(14.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Header: Icon + Name & Category + Status Badge
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Top Row: Category Icon + Compact Percent Status Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(iconBg, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(iconBg, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = iconRes),
-                            contentDescription = pocket.name,
-                            tint = iconTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.localizePocketName(pocket.name),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sakuColors.textDark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = strings.localizePocketCategory(pocket.category),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = sakuColors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = pocket.name,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
 
                 Box(
                     modifier = Modifier
-                        .background(badgeBg, RoundedCornerShape(11.dp))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .background(badgeBg, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = strings.localizeStatus(pocket.statusText),
+                        text = if (isOverbudget || isWarning) "$percentUsed% !" else "$percentUsed%",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = badgeTextColor,
                         style = TabularStyle,
                         maxLines = 1,
@@ -888,46 +860,120 @@ fun DetailedPocketCard(
                 }
             }
 
-            // Remaining-First Budget Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
+            // Middle: Pocket Name + Remaining Hero + Compact Spent/Limit
+            Column {
                 Text(
-                    text = "${strings.remainingLabelShort} ${formatRupiah(pocket.remaining)}",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isOverbudget) barColor else sakuColors.textDark,
-                    style = TabularStyle,
+                    text = strings.localizePocketName(pocket.name),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textDark,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "${formatRupiah(pocket.spent)} / ${formatRupiah(pocket.limit)}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+                Spacer(modifier = Modifier.height(4.dp))
+                AutoFitSingleLineText(
+                    text = "${strings.remainingLabelShort} ${formatRupiah(pocket.remaining)}",
+                    color = if (isOverbudget) barColor else sakuColors.textDark,
+                    maxFontSize = 15.sp,
+                    minFontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                AutoFitSingleLineText(
+                    text = "${formatCompactRupiah(pocket.spent, isEn)} / ${formatCompactRupiah(pocket.limit, isEn)}",
                     color = sakuColors.textSecondary,
-                    style = TabularStyle,
-                    maxLines = 1,
-                    softWrap = false
+                    maxFontSize = 11.sp,
+                    minFontSize = 9.5.sp,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // Thick Budget Quota Bar
+            // Bottom Quota Bar
             LinearProgressIndicator(
                 progress = { pocket.progress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp)),
                 color = barColor,
                 trackColor = sakuColors.trackBg,
                 strokeCap = StrokeCap.Round,
                 gapSize = 0.dp,
                 drawStopIndicator = {}
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreatePocketGridTile(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalAppStrings.current
+    val borderColor = if (sakuColors.isDark) Color(0xFF2B624E) else Color(0xFFC9C4B4)
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 160.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(sakuColors.surfaceVariant.copy(alpha = 0.75f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val strokeWidth = 1.25.dp.toPx()
+            val inset = strokeWidth / 2f
+            drawRoundRect(
+                color = borderColor,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                style = Stroke(
+                    width = strokeWidth,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                )
+            )
+        }
+
+        Column(
+            modifier = Modifier.padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(sakuColors.pillBg, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = SakuIcons.Add),
+                    contentDescription = strings.actionCreatePocket,
+                    tint = sakuColors.pillText,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = strings.actionCreatePocket,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = sakuColors.title,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = strings.createPocketGridHint,
+                fontSize = 11.sp,
+                color = sakuColors.textSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

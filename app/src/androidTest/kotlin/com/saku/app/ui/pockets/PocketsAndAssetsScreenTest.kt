@@ -14,14 +14,21 @@ class PocketsAndAssetsScreenTest {
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
   @Test
-  fun budgetTab_showsBudgetOverviewAndRemainingFirstEnvelopes() {
+  fun budgetTab_showsBudgetGaugeHeroAndTwoColumnEnvelopeGrid() {
     composeTestRule.setContent {
       SAKUTheme { PocketsAndAssetsScreen(initialTab = 0) }
     }
 
-    composeTestRule.onNodeWithText("Total Anggaran").assertExists()
+    composeTestRule.onNodeWithText("Sisa Kuota Bulan Ini").assertExists()
+    composeTestRule.onNodeWithText("Rp 2.070.000").assertExists()
+    composeTestRule.onNodeWithText("64%").assertExists()
     composeTestRule.onNodeWithText("Kebutuhan Pokok").assertExists()
     composeTestRule.onNodeWithText("Sisa Rp 500.000").assertExists()
+
+    composeTestRule.onNodeWithText("Darurat (1)").performClick()
+
+    composeTestRule.onNodeWithText("Dana Darurat").assertExists()
+    composeTestRule.onNodeWithText("Kebutuhan Pokok").assertDoesNotExist()
   }
 
   @Test

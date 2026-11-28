@@ -1066,7 +1066,7 @@ private fun adaptivePocketAccent(color: Color, isDark: Boolean): Color {
     }
 }
 
-private fun formatCompactRupiah(amount: Long, isEn: Boolean): String {
+internal fun formatCompactRupiah(amount: Long, isEn: Boolean): String {
     val absAmount = Math.abs(amount)
     val prefix = if (amount < 0) "-Rp " else "Rp "
     return when {

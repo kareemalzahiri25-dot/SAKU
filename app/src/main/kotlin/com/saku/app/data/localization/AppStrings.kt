@@ -96,6 +96,8 @@ data class AppStrings(
     val deleteAssetConfirmBtn: String,
     val assetUpdatedSuccess: String,
     val assetDeletedSuccess: String,
+    val remainingQuotaThisMonth: String,
+    val createPocketGridHint: String,
 
     // Create Pocket Screen
     val createPocketTitle: String,
@@ -317,6 +319,8 @@ val IndonesianStrings = AppStrings(
     deleteAssetConfirmBtn = "Konfirmasi Hapus",
     assetUpdatedSuccess = "Aset berhasil diperbarui!",
     assetDeletedSuccess = "Aset berhasil dihapus.",
+    remainingQuotaThisMonth = "Sisa Kuota Bulan Ini",
+    createPocketGridHint = "Pos Baru",
 
     // Create Pocket Screen
     createPocketTitle = "Buat Kantong Baru",
@@ -538,6 +542,8 @@ val EnglishStrings = AppStrings(
     deleteAssetConfirmBtn = "Confirm Delete",
     assetUpdatedSuccess = "Asset updated successfully!",
     assetDeletedSuccess = "Asset deleted.",
+    remainingQuotaThisMonth = "Remaining Monthly Quota",
+    createPocketGridHint = "New Slot",
 
     // Create Pocket Screen
     createPocketTitle = "Create New Pocket",
