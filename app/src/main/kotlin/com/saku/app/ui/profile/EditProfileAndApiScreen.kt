@@ -10,12 +10,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +42,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -75,6 +78,9 @@ import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.preference.AppPreferences
 import com.saku.app.data.remote.GeminiReceiptService
 import com.saku.app.data.remote.GeminiResult
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveFormScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
 import com.saku.app.ui.theme.LocalSakuColors
 import androidx.compose.ui.res.painterResource
 import com.saku.app.ui.theme.SakuIcons
@@ -147,60 +153,69 @@ fun EditProfileAndApiScreen(
             .ifEmpty { "DP" }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
+    SakuAdaptiveFormScaffold(
+        includeImePadding = true,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = 600.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             // 1. Header with Back Button & Title
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(sakuColors.surface)
-                            .border(1.dp, sakuColors.border, CircleShape)
-                            .clickable { onNavigateBack() },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(id = SakuIcons.Back),
-                            contentDescription = strings.back,
-                            tint = sakuColors.primary,
-                            modifier = Modifier.size(18.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(sakuColors.surface)
+                                .border(1.dp, sakuColors.border, CircleShape)
+                                .clickable { onNavigateBack() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.Back),
+                                contentDescription = strings.back,
+                                tint = sakuColors.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Text(
+                            text = strings.editProfileTitle,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.textDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(16.dp))
-
-                    Text(
-                        text = strings.editProfileTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.textDark
-                    )
                 }
             }
 
             // 2. Avatar with Camera Badge & Change Photo Text
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                     Box(
                         modifier = Modifier.size(80.dp),
                         contentAlignment = Alignment.Center
@@ -297,12 +312,14 @@ fun EditProfileAndApiScreen(
                             )
                         }
                     }
+                    }
                 }
             }
 
             // 3. Section 1: DATA PRIBADI
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (isEn) "PERSONAL DATA" else "DATA PRIBADI",
                         fontSize = 12.sp,
@@ -410,12 +427,14 @@ fun EditProfileAndApiScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
             // 4. Section 2: KONFIGURASI API KEY
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (isEn) "API KEY CONFIGURATION" else "KONFIGURASI API KEY",
                         fontSize = 12.sp,
@@ -475,7 +494,7 @@ fun EditProfileAndApiScreen(
 
                                 IconButton(
                                     onClick = { isApiKeyVisible = !isApiKeyVisible },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(44.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (isApiKeyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
@@ -486,17 +505,18 @@ fun EditProfileAndApiScreen(
                                 }
                             }
 
-                            // 3 Action Buttons: Cek Koneksi, Tempel, Hapus
-                            Row(
+                            // 3 Action Buttons: Cek Koneksi, Tempel, Hapus (wraps gracefully on narrow screens)
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 // Cek Koneksi
                                 Surface(
                                     modifier = Modifier
-                                        .weight(1.3f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable(enabled = !isTestingApi) {
                                             isTestingApi = true
                                             scope.launch {
@@ -520,10 +540,10 @@ fun EditProfileAndApiScreen(
                                         },
                                     color = sakuColors.trackBg,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, sakuColors.secondary),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -533,12 +553,14 @@ fun EditProfileAndApiScreen(
                                             tint = sakuColors.secondary,
                                             modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (isTestingApi) (if (isEn) "Testing..." else "Menguji...") else strings.testConnectionBtn,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = sakuColors.textDark
+                                            color = sakuColors.textDark,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -546,9 +568,8 @@ fun EditProfileAndApiScreen(
                                 // Tempel
                                 Surface(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             val clipText = clipboardManager.getText()?.text?.trim().orEmpty()
                                             if (clipText.isNotBlank()) {
@@ -566,10 +587,10 @@ fun EditProfileAndApiScreen(
                                         },
                                     color = sakuColors.surface,
                                     border = androidx.compose.foundation.BorderStroke(1.dp, sakuColors.border),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -579,12 +600,14 @@ fun EditProfileAndApiScreen(
                                             tint = sakuColors.textDark,
                                             modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (isEn) "Paste" else "Tempel",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = sakuColors.textDark
+                                            color = sakuColors.textDark,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -592,9 +615,8 @@ fun EditProfileAndApiScreen(
                                 // Hapus
                                 Surface(
                                     modifier = Modifier
-                                        .weight(0.9f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             apiKey = ""
                                             apiStatus = if (isEn) "Not Connected" else "Belum Terhubung"
@@ -604,10 +626,10 @@ fun EditProfileAndApiScreen(
                                         },
                                     color = Color(0xFFFFF5F5),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFED7D7)),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(10.dp)
                                 ) {
                                     Row(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -617,12 +639,14 @@ fun EditProfileAndApiScreen(
                                             tint = SakuExpenseRed,
                                             modifier = Modifier.size(15.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (isEn) "Clear" else "Hapus",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = SakuExpenseRed
+                                            color = SakuExpenseRed,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -661,17 +685,19 @@ fun EditProfileAndApiScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
             // 5. Action Buttons (Simpan Perubahan & Batalkan)
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                     Button(
                         onClick = {
                             scope.launch {
@@ -715,6 +741,7 @@ fun EditProfileAndApiScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
                         )
+                    }
                     }
                 }
             }

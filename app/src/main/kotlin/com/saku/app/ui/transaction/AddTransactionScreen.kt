@@ -2,16 +2,13 @@ package com.saku.app.ui.transaction
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,35 +24,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.FlashOn
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.NorthEast
-import androidx.compose.material.icons.outlined.SouthWest
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,83 +56,233 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.core.content.ContextCompat
-import com.saku.app.ui.theme.SakuIcons
-import com.saku.app.util.ImageUtils
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.saku.app.data.CategoryType
 import com.saku.app.data.DataRepository
 import com.saku.app.data.DefaultDataRepository
+import com.saku.app.data.PocketCategory
+import com.saku.app.data.PocketDetailItem
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.preference.AppPreferences
 import com.saku.app.data.remote.GeminiReceiptService
 import com.saku.app.data.remote.GeminiResult
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveMainScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
+import com.saku.app.ui.main.AutoFitSingleLineText
+import com.saku.app.ui.main.SakuBottomNavigation
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.LocalSakuColors
 import com.saku.app.ui.theme.SAKUTheme
+import com.saku.app.ui.theme.SakuColorScheme
 import com.saku.app.ui.theme.SakuEmerald
+import com.saku.app.ui.theme.SakuEmeraldLight
 import com.saku.app.ui.theme.SakuExpenseRed
+import com.saku.app.ui.theme.SakuExpenseTag
+import com.saku.app.ui.theme.SakuIcons
 import com.saku.app.ui.theme.SakuIncomeGreen
-import com.saku.app.ui.theme.SakuMint
+import com.saku.app.util.ImageUtils
 import kotlinx.coroutines.launch
+import java.util.Calendar
+
+private val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
+private val monthShortId = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+private val monthShortEn = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private const val MAX_AMOUNT_DIGITS = 12
+private const val MAX_AMOUNT_VALUE = 999_999_999_999L
+
+private fun currentFormattedDateTime(isEn: Boolean): String {
+    val cal = Calendar.getInstance()
+    val day = cal.get(Calendar.DAY_OF_MONTH)
+    val monthIndex = cal.get(Calendar.MONTH).coerceIn(0, 11)
+    val month = if (isEn) monthShortEn[monthIndex] else monthShortId[monthIndex]
+    val year = cal.get(Calendar.YEAR)
+    val hour = cal.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
+    val minute = cal.get(Calendar.MINUTE).toString().padStart(2, '0')
+    return "$day $month $year, $hour:$minute"
+}
+
+internal fun parseSafeAmount(input: String, fallback: Long): Long {
+    val digits = input.filter { it.isDigit() }
+    if (digits.isEmpty()) return 0L
+    return digits.take(MAX_AMOUNT_DIGITS).toLongOrNull() ?: fallback
+}
+
+internal fun resolveManualCategoryType(
+    isExpense: Boolean,
+    pocketName: String,
+    pockets: List<PocketDetailItem>
+): CategoryType {
+    if (!isExpense) return CategoryType.INCOME
+    val matched = pockets.find { it.name.equals(pocketName, ignoreCase = true) }
+    val matchedType = matched?.categoryType
+    if (matchedType != null && matchedType != CategoryType.INCOME && matchedType != CategoryType.GENERAL) {
+        return matchedType
+    }
+    return when (matched?.category) {
+        PocketCategory.POKOK -> {
+            if (pocketName.contains("Transport", ignoreCase = true)) CategoryType.TRANSPORT
+            else CategoryType.FOOD
+        }
+        PocketCategory.KEINGINAN -> CategoryType.ENTERTAINMENT
+        else -> when {
+            pocketName.contains("Pokok", ignoreCase = true) -> CategoryType.FOOD
+            pocketName.contains("Transport", ignoreCase = true) -> CategoryType.TRANSPORT
+            pocketName.contains("Hiburan", ignoreCase = true) ||
+                pocketName.contains("Keinginan", ignoreCase = true) -> CategoryType.ENTERTAINMENT
+            else -> CategoryType.GENERAL
+        }
+    }
+}
+
+/** Formats raw digit strings with Indonesian thousand dots while keeping cursor mapping monotonic. */
+internal class RupiahDigitsVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.isEmpty()) {
+            return TransformedText(AnnotatedString(""), OffsetMapping.Identity)
+        }
+
+        val sb = StringBuilder()
+        val origToTrans = IntArray(raw.length + 1)
+        val transToOrigList = ArrayList<Int>(raw.length + 4)
+        var groupIndex = raw.length % 3
+        if (groupIndex == 0) groupIndex = 3
+
+        for (i in raw.indices) {
+            origToTrans[i] = sb.length
+            if (i > 0 && i == groupIndex) {
+                sb.append('.')
+                transToOrigList.add(i)
+                groupIndex += 3
+            }
+            sb.append(raw[i])
+            transToOrigList.add(i)
+        }
+        origToTrans[raw.length] = sb.length
+        transToOrigList.add(raw.length)
+
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                return origToTrans[offset.coerceIn(0, raw.length)]
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                return transToOrigList[offset.coerceIn(0, sb.length)]
+            }
+        }
+        return TransformedText(AnnotatedString(sb.toString()), mapping)
+    }
+}
+
+private data class PendingOverbudgetSave(
+    val title: String,
+    val amount: Long,
+    val isExpense: Boolean,
+    val categoryType: CategoryType,
+    val pocketName: String,
+    val dateText: String,
+    val notes: String,
+    val method: String,
+    val pocketLimit: Long,
+    val projectedSpent: Long
+)
 
 @Composable
 fun AddTransactionScreen(
     initialTab: Int = 0, // 0 = Scan Struk, 1 = Input Manual
     onNavigateBack: () -> Unit = {},
+    onNavigateToHome: () -> Unit = {},
+    onNavigateToPockets: () -> Unit = {},
+    onNavigateToReports: () -> Unit = {},
+    onNavigateToProfile: () -> Unit = {},
+    onNavigateToEditApi: () -> Unit = {},
     dataRepository: DataRepository = DefaultDataRepository.getInstance(),
     modifier: Modifier = Modifier
 ) {
     val sakuColors = LocalSakuColors.current
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
-    var modeTab by remember { mutableIntStateOf(initialTab) }
-    var ocrEngine by remember { mutableIntStateOf(0) } // 0 = Offline ML Kit, 1 = Gemini AI
-    var isFlashOn by remember { mutableStateOf(false) }
+    var modeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
+    var ocrEngine by remember { mutableIntStateOf(0) } // 0 = Lokal, 1 = Gemini AI
 
     val pocketsData by dataRepository.pocketsData.collectAsState()
     val availablePocketNames = remember(pocketsData) {
-        val names = pocketsData.pockets.map { it.name }.toMutableList()
-        if (!names.contains("Kebutuhan Pokok")) names.add(0, "Kebutuhan Pokok")
-        if (!names.contains("Transportasi")) names.add("Transportasi")
-        if (!names.contains("Hiburan")) names.add("Hiburan")
-        names.distinct()
+        pocketsData.pockets.map { it.name }.distinct().ifEmpty { listOf("Kebutuhan Pokok") }
+    }
+    val availableIncomeDestinations = remember(pocketsData) {
+        val savingTargets = pocketsData.pockets
+            .filter { it.category == PocketCategory.TABUNGAN || it.category == PocketCategory.DARURAT }
+            .map { it.name }
+        (listOf("Kas Likuid") + savingTargets).distinct()
     }
 
     // Manual input states
     var isExpense by remember { mutableStateOf(true) }
-    var manualAmount by remember { mutableLongStateOf(150000L) }
-    var manualPocket by remember { mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok") }
-    var manualNote by remember(isEn) { mutableStateOf(if (isEn) "Fuel refill & monthly oil change" else "Isi bensin motor & ganti oli bulanan") }
-    var manualDate by remember(isEn) { mutableStateOf(if (isEn) "Today, 21 Nov 2026 (18:30 WIB)" else "Hari ini, 21 November 2026 (18:30 WIB)") }
+    var manualAmount by remember { mutableLongStateOf(0L) }
+    var manualPocket by remember {
+        mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok")
+    }
+    var manualIncomeDestination by remember { mutableStateOf("Kas Likuid") }
+    var manualNote by remember { mutableStateOf("") }
+    var manualDate by remember(isEn) { mutableStateOf(currentFormattedDateTime(isEn)) }
 
     // OCR states
-    var ocrPocket by remember { mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok") }
-    var ocrAmount by remember { mutableLongStateOf(348500L) }
-    var ocrMerchant by remember { mutableStateOf("Superindo - Grand Mall") }
-    var ocrDate by remember { mutableStateOf("21 Nov 2026, 14:30") }
-    var ocrNotes by remember(isEn) {
-        mutableStateOf(
-            if (isEn) "Weekly Groceries, Meat & Fruits (OCR Scan)"
-            else "Belanja Sayur, Daging & Buah Mingguan (OCR Scan)"
-        )
+    var ocrPocket by remember {
+        mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok")
     }
+    var ocrAmount by remember { mutableLongStateOf(0L) }
+    var ocrMerchant by remember { mutableStateOf("") }
+    var ocrDate by remember(isEn) { mutableStateOf(currentFormattedDateTime(isEn)) }
+    var ocrNotes by remember { mutableStateOf("") }
     var ocrCategoryType by remember { mutableStateOf(CategoryType.FOOD) }
     var isScanningWithGemini by remember { mutableStateOf(false) }
     var geminiScanError by remember { mutableStateOf<String?>(null) }
+    var pendingOverbudgetSave by remember { mutableStateOf<PendingOverbudgetSave?>(null) }
+
+    LaunchedEffect(availablePocketNames) {
+        if (manualPocket !in availablePocketNames) {
+            manualPocket = availablePocketNames.first()
+        }
+        if (ocrPocket !in availablePocketNames) {
+            ocrPocket = availablePocketNames.first()
+        }
+    }
+    LaunchedEffect(availableIncomeDestinations) {
+        if (manualIncomeDestination !in availableIncomeDestinations) {
+            manualIncomeDestination = availableIncomeDestinations.first()
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -171,7 +309,7 @@ fun AddTransactionScreen(
                     val data = result.data
                     ocrAmount = data.amount
                     ocrMerchant = data.merchant
-                    ocrDate = data.date
+                    if (data.date.isNotBlank()) ocrDate = data.date
                     ocrNotes = data.notes.ifBlank {
                         if (isEn) "Scanned via Gemini Vision AI" else "Dipindai dengan Gemini Vision AI"
                     }
@@ -190,12 +328,52 @@ fun AddTransactionScreen(
         }
     }
 
+    fun submitTransactionWithOverbudgetCheck(
+        title: String,
+        amount: Long,
+        txIsExpense: Boolean,
+        categoryType: CategoryType,
+        pocketName: String,
+        dateText: String,
+        notes: String,
+        method: String
+    ) {
+        if (txIsExpense) {
+            val targetPocket = pocketsData.pockets.find { it.name.equals(pocketName, ignoreCase = true) }
+            if (targetPocket != null && targetPocket.limit > 0L && (targetPocket.spent + amount) > targetPocket.limit) {
+                pendingOverbudgetSave = PendingOverbudgetSave(
+                    title = title,
+                    amount = amount,
+                    isExpense = true,
+                    categoryType = categoryType,
+                    pocketName = pocketName,
+                    dateText = dateText,
+                    notes = notes,
+                    method = method,
+                    pocketLimit = targetPocket.limit,
+                    projectedSpent = targetPocket.spent + amount
+                )
+                return
+            }
+        }
+        dataRepository.addTransaction(
+            title = title,
+            amount = amount,
+            isExpense = txIsExpense,
+            categoryType = categoryType,
+            pocketName = pocketName,
+            dateText = dateText,
+            notes = notes,
+            method = method
+        )
+        onNavigateBack()
+    }
+
     // Camera & gallery photo states (0 = Scan Struk tab, 1 = Manual proof attachment)
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var capturedReceiptUri by remember { mutableStateOf<Uri?>(null) }
     var manualProofUri by remember { mutableStateOf<Uri?>(null) }
     var activeCaptureTarget by remember { mutableIntStateOf(0) }
-    var showManualProofPickerDialog by remember { mutableStateOf(false) }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -209,7 +387,8 @@ fun AddTransactionScreen(
                 } else {
                     scope.launch {
                         snackbarHostState.showSnackbar(
-                            if (isEn) "Receipt photo captured" else "Foto struk berhasil diambil"
+                            if (isEn) "Receipt photo captured. Review details below."
+                            else "Foto struk diambil. Lengkapi rincian transaksi di bawah."
                         )
                     }
                 }
@@ -249,6 +428,13 @@ fun AddTransactionScreen(
                 capturedReceiptUri = uri
                 if (ocrEngine == 1) {
                     analyzeReceiptWithGemini(uri)
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (isEn) "Receipt image selected. Fill in details below."
+                            else "Gambar struk dipilih. Lengkapi detail di bawah."
+                        )
+                    }
                 }
             } else {
                 manualProofUri = uri
@@ -271,143 +457,135 @@ fun AddTransactionScreen(
         }
     }
 
+    fun launchGalleryPicker(target: Int) {
+        activeCaptureTarget = target
+        galleryLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
     val capturedReceiptBitmap = ImageUtils.rememberUriBitmap(capturedReceiptUri)
     val manualProofBitmap = ImageUtils.rememberUriBitmap(manualProofUri)
+    val inputColors = sakuInputFieldColors(sakuColors)
+    val amountFocusRequester = remember { FocusRequester() }
+    val amountTransformation = remember { RupiahDigitsVisualTransformation() }
 
-    // Scanner animation
-    val infiniteTransition = rememberInfiniteTransition(label = "scanner")
-    val laserOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 180f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "laser"
-    )
+    SakuAdaptiveMainScaffold(
+        selectedTab = 4,
+        onTabSelected = { tab ->
+            when (tab) {
+                0 -> onNavigateToHome()
+                1 -> onNavigateToPockets()
+                2 -> onNavigateToReports()
+                3 -> onNavigateToProfile()
+            }
+        },
+        onFabClick = { /* Already on Tambah */ },
+        includeImePadding = true,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = 640.dp
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                .padding(innerPadding)
+                .testTag("AddTransactionList"),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Top Header Row: Close/Back + Title + Action
+            // 1. Standard SAKU Main-Tab Header: Left Title + Right Reset Pill
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                    AutoFitSingleLineText(
+                        text = strings.addTransactionTitle,
+                        color = sakuColors.title,
+                        maxFontSize = 24.sp,
+                        minFontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .shadow(2.dp, CircleShape, spotColor = Color(0x10000000))
-                            .background(sakuColors.surface, CircleShape)
-                            .border(1.dp, sakuColors.border, CircleShape)
-                            .clickable(onClick = onNavigateBack),
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(sakuColors.pillBg)
+                            .clickable {
+                                val defaultPocket = availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok"
+                                if (modeTab == 0) {
+                                    capturedReceiptUri = null
+                                    ocrAmount = 0L
+                                    ocrMerchant = ""
+                                    ocrNotes = ""
+                                    ocrPocket = defaultPocket
+                                    ocrDate = currentFormattedDateTime(isEn)
+                                    ocrCategoryType = CategoryType.FOOD
+                                    geminiScanError = null
+                                    isScanningWithGemini = false
+                                } else {
+                                    isExpense = true
+                                    manualAmount = 0L
+                                    manualNote = ""
+                                    manualPocket = defaultPocket
+                                    manualIncomeDestination = availableIncomeDestinations.firstOrNull() ?: "Kas Likuid"
+                                    manualProofUri = null
+                                    manualDate = currentFormattedDateTime(isEn)
+                                }
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (isEn) "Form reset" else "Formulir direset"
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(id = SakuIcons.Close),
-                            contentDescription = strings.close,
-                            tint = sakuColors.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Text(
-                        text = if (modeTab == 0) strings.scanReceiptTab else strings.manualInputTab,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.textDark
-                    )
-
-                    if (modeTab == 0) {
-                        // Flash Button
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isFlashOn) sakuColors.secondary else sakuColors.trackBg)
-                                .clickable { isFlashOn = !isFlashOn },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Flash),
-                                contentDescription = "Flash",
-                                tint = if (isFlashOn) Color.White else sakuColors.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    } else {
-                        // Reset Button
                         Text(
                             text = strings.reset,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = sakuColors.textSecondary,
-                            modifier = Modifier
-                                .clickable {
-                                    manualAmount = 0L
-                                    manualNote = ""
-                                }
-                                .padding(4.dp)
+                            fontWeight = FontWeight.SemiBold,
+                            color = sakuColors.pillText,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
+                }
             }
 
-            // 2. Mode Slider: [Pindai Struk (OCR) | Input Manual]
+            // 2. SINGLE Primary Mode Switcher [Pindai Struk | Input Manual]
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(sakuColors.trackBg, RoundedCornerShape(20.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Tab 0: Pindai Struk
-                    Box(
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(if (modeTab == 0) sakuColors.chipActiveBg else Color.Transparent)
-                            .clickable { modeTab = 0 }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .background(sakuColors.pillBg, RoundedCornerShape(20.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = strings.scanReceiptTab,
-                            fontSize = 13.sp,
-                            fontWeight = if (modeTab == 0) FontWeight.Bold else FontWeight.Medium,
-                            color = if (modeTab == 0) sakuColors.chipActiveText else sakuColors.chipInactiveText
+                        AddModeTabButton(
+                            label = strings.scanReceiptTab,
+                            iconRes = SakuIcons.ScanOcr,
+                            isSelected = modeTab == 0,
+                            onClick = { modeTab = 0 },
+                            modifier = Modifier.weight(1f)
                         )
-                    }
-
-                    // Tab 1: Input Manual
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(if (modeTab == 1) sakuColors.chipActiveBg else Color.Transparent)
-                            .clickable { modeTab = 1 }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.manualInputTab,
-                            fontSize = 13.sp,
-                            fontWeight = if (modeTab == 1) FontWeight.Bold else FontWeight.Medium,
-                            color = if (modeTab == 1) sakuColors.chipActiveText else sakuColors.chipInactiveText
+                        AddModeTabButton(
+                            label = strings.manualInputTab,
+                            iconRes = SakuIcons.Edit,
+                            isSelected = modeTab == 1,
+                            onClick = { modeTab = 1 },
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -415,296 +593,75 @@ fun AddTransactionScreen(
 
             if (modeTab == 0) {
                 // ==========================================
-                // TAB 0: PINDAI STRUK OCR (Frame 729)
+                // TAB 0: PINDAI STRUK (Unified Scanner Card)
                 // ==========================================
 
-                // OCR Engine Switcher: [Offline (Lokal) | Gemini AI]
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(sakuColors.trackBg, RoundedCornerShape(12.dp))
-                            .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Engine 1: Offline
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (ocrEngine == 0) sakuColors.surface else Color.Transparent)
-                                .border(
-                                    width = if (ocrEngine == 0) 1.dp else 0.dp,
-                                    color = if (ocrEngine == 0) sakuColors.primary else Color.Transparent,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                                .clickable { ocrEngine = 0 }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Bolt,
-                                    contentDescription = null,
-                                    tint = sakuColors.secondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = if (isEn) "Offline (Local)" else "Offline (Lokal)",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = sakuColors.textDark
-                                )
-                            }
-                        }
-
-                        // Engine 2: Gemini AI
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (ocrEngine == 1) sakuColors.surface else Color.Transparent)
-                                .border(
-                                    width = if (ocrEngine == 1) 1.dp else 0.dp,
-                                    color = if (ocrEngine == 1) sakuColors.primary else Color.Transparent,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                                .clickable {
-                                    ocrEngine = 1
-                                    capturedReceiptUri?.let { uri ->
-                                        analyzeReceiptWithGemini(uri)
-                                    }
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        UnifiedReceiptScannerCard(
+                            isEn = isEn,
+                            ocrEngine = ocrEngine,
+                            hasGeminiKey = hasGeminiKey,
+                            capturedBitmap = capturedReceiptBitmap,
+                            onSelectEngine = { selected ->
+                                ocrEngine = selected
+                                if (selected == 1) {
+                                    capturedReceiptUri?.let { analyzeReceiptWithGemini(it) }
                                 }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.AiGemini),
-                                    contentDescription = null,
-                                    tint = sakuColors.secondary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Gemini AI",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = sakuColors.textDark
-                                )
-                            }
-                        }
+                            },
+                            onSetupApiClick = onNavigateToEditApi,
+                            onCameraClick = { launchSystemCamera(target = 0) },
+                            onGalleryClick = { launchGalleryPicker(target = 0) }
+                        )
                     }
                 }
 
-                // Camera Viewfinder Hero Frame
+                // OCR Details Form Card
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(230.dp)
-                            .shadow(3.dp, RoundedCornerShape(20.dp), spotColor = Color(0x33000000))
-                            .background(Color(0xFF1E292B), RoundedCornerShape(20.dp))
-                            .clip(RoundedCornerShape(20.dp))
-                            .clickable { launchSystemCamera(target = 0) }
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (capturedReceiptBitmap != null) {
-                            Image(
-                                bitmap = capturedReceiptBitmap,
-                                contentDescription = if (isEn) "Captured receipt" else "Foto struk",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                            )
-                        } else {
-                            // Simulated Receipt in Center (placeholder before taking photo)
-                            Box(
-                                modifier = Modifier
-                                    .width(200.dp)
-                                    .shadow(2.dp, RoundedCornerShape(10.dp))
-                                    .background(Color.White, RoundedCornerShape(10.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "SUPERINDO",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF1F2937)
-                                    )
-                                    Text(
-                                        text = "21 Nov 2026 • 14:30",
-                                        fontSize = 9.sp,
-                                        color = Color(0xFF6B7280)
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Apel Fuji 1kg", fontSize = 9.sp, color = Color(0xFF1F2937))
-                                        Text("Rp 48.500", fontSize = 9.sp, color = Color(0xFF1F2937))
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Daging Sapi Segar", fontSize = 9.sp, color = Color(0xFF1F2937))
-                                        Text("Rp 185.000", fontSize = 9.sp, color = Color(0xFF1F2937))
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Minyak Goreng 2L", fontSize = 9.sp, color = Color(0xFF1F2937))
-                                        Text("Rp 115.000", fontSize = 9.sp, color = Color(0xFF1F2937))
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFE5E7EB)))
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("TOTAL BELANJA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF114232))
-                                        Text("Rp 348.500", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF114232))
-                                    }
-                                }
-                            }
-
-                            // Animated Laser Line
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(2.5.dp)
-                                    .offset(y = (laserOffset - 90).dp)
-                                    .background(SakuEmerald)
-                            )
-                        }
-
-                        // 4 Targeting Corners
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            // Top Left Corner
-                            Box(modifier = Modifier.size(24.dp).align(Alignment.TopStart)) {
-                                Box(modifier = Modifier.width(20.dp).height(3.dp).background(SakuEmerald))
-                                Box(modifier = Modifier.width(3.dp).height(20.dp).background(SakuEmerald))
-                            }
-                            // Top Right Corner
-                            Box(modifier = Modifier.size(24.dp).align(Alignment.TopEnd)) {
-                                Box(modifier = Modifier.width(20.dp).height(3.dp).align(Alignment.TopEnd).background(SakuEmerald))
-                                Box(modifier = Modifier.width(3.dp).height(20.dp).align(Alignment.TopEnd).background(SakuEmerald))
-                            }
-                            // Bottom Left Corner
-                            Box(modifier = Modifier.size(24.dp).align(Alignment.BottomStart)) {
-                                Box(modifier = Modifier.width(20.dp).height(3.dp).align(Alignment.BottomStart).background(SakuEmerald))
-                                Box(modifier = Modifier.width(3.dp).height(20.dp).align(Alignment.BottomStart).background(SakuEmerald))
-                            }
-                            // Bottom Right Corner
-                            Box(modifier = Modifier.size(24.dp).align(Alignment.BottomEnd)) {
-                                Box(modifier = Modifier.width(20.dp).height(3.dp).align(Alignment.BottomEnd).background(SakuEmerald))
-                                Box(modifier = Modifier.width(3.dp).height(20.dp).align(Alignment.BottomEnd).background(SakuEmerald))
-                            }
-                        }
-
-                        // Camera Hint Pill at Top
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(Color(0xCC142921))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .fillMaxWidth()
+                                .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                                .background(sakuColors.cardBg, RoundedCornerShape(20.dp))
+                                .border(1.dp, sakuColors.cardBorder, RoundedCornerShape(20.dp))
+                                .padding(18.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CameraAlt,
-                                    contentDescription = null,
-                                    tint = SakuEmerald,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (capturedReceiptBitmap != null) {
-                                        if (isEn) "Tap to Retake" else "Ketuk untuk Foto Ulang"
-                                    } else {
-                                        if (isEn) "Tap to Open Camera" else "Ketuk untuk Buka Kamera"
-                                    },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        // Buka Galeri Button at Bottom
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(Color(0xFF142921))
-                                .clickable {
-                                    activeCaptureTarget = 0
-                                    galleryLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Image,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isEn) "Open Gallery" else "Buka Galeri",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // OCR Result Summary Card
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = Color(0x0A000000))
-                            .background(sakuColors.cardBg, RoundedCornerShape(20.dp))
-                            .border(1.dp, sakuColors.cardBorder, RoundedCornerShape(20.dp))
-                            .padding(18.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Column {
-                                Text(
-                                    text = if (isEn) "Detected Amount" else "Nominal Terdeteksi",
-                                    fontSize = 12.sp,
-                                    color = sakuColors.textSecondary
-                                )
-                                Text(
-                                    text = formatRupiah(ocrAmount),
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = sakuColors.textDark
-                                )
-                            }
-
-                            // Editable Nominal
-                            Column {
-                                Text(
-                                    text = if (isEn) "Expense Amount (Rp)" else "Nominal Pengeluaran (Rp)",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                // Nominal Struk
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isEn) "Expense Amount (Rp)" else "Nominal Pengeluaran (Rp)",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = sakuColors.textDark,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = formatRupiah(ocrAmount),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = sakuColors.title,
+                                            style = TabularStyle,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 Spacer(modifier = Modifier.height(6.dp))
                                 OutlinedTextField(
                                     value = if (ocrAmount > 0L) ocrAmount.toString() else "",
                                     onValueChange = { input ->
-                                        val digits = input.filter { it.isDigit() }
-                                        ocrAmount = digits.toLongOrNull() ?: 0L
+                                        ocrAmount = parseSafeAmount(input, ocrAmount)
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
+                                    visualTransformation = amountTransformation,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     placeholder = {
                                         Text(
@@ -722,12 +679,7 @@ fun AddTransactionScreen(
                                         )
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = sakuColors.inputBg,
-                                        unfocusedContainerColor = sakuColors.inputBg,
-                                        focusedBorderColor = sakuColors.primary,
-                                        unfocusedBorderColor = sakuColors.inputBorder
-                                    )
+                                    colors = inputColors
                                 )
                             }
 
@@ -735,7 +687,7 @@ fun AddTransactionScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(sakuColors.trackBg, RoundedCornerShape(10.dp))
+                                        .background(sakuColors.trackBg, RoundedCornerShape(12.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -743,7 +695,7 @@ fun AddTransactionScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
-                                        color = sakuColors.primary
+                                        color = sakuColors.title
                                     )
                                     Text(
                                         text = if (isEn) "Extracting receipt details with Gemini AI..." else "Mengekstrak detail struk dengan Gemini AI...",
@@ -755,52 +707,59 @@ fun AddTransactionScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFFFFF5F5), RoundedCornerShape(10.dp))
-                                        .border(1.dp, Color(0xFFFED7D7), RoundedCornerShape(10.dp))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .background(sakuColors.logoutBg, RoundedCornerShape(12.dp))
+                                        .border(1.dp, sakuColors.logoutBorder, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
                                         text = geminiScanError.orEmpty(),
-                                        fontSize = 11.sp,
-                                        color = SakuExpenseRed,
+                                        fontSize = 12.sp,
+                                        color = sakuColors.logoutText,
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (capturedReceiptUri != null) {
                                         Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = if (isEn) "Retry" else "Coba Lagi",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = sakuColors.primary,
-                                            modifier = Modifier.clickable {
-                                                capturedReceiptUri?.let { analyzeReceiptWithGemini(it) }
-                                            }
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .heightIn(min = 44.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    capturedReceiptUri?.let { analyzeReceiptWithGemini(it) }
+                                                }
+                                                .padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = if (isEn) "Retry" else "Coba Lagi",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = sakuColors.title
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.border))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
 
-                            // Simpan ke Pos Kantong
+                            // Pos Kantong Anggaran
                             PocketSelectorSection(
                                 label = "${strings.selectPocketLabel}:",
                                 pockets = availablePocketNames,
                                 selectedPocket = ocrPocket,
                                 onSelectPocket = { ocrPocket = it },
-                                localizeName = { strings.localizePocketName(it) },
-                                isBoldLabel = false
+                                localizeName = { strings.localizePocketName(it) }
                             )
 
-                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.border))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
 
                             // Editable Expense Name / Merchant
                             Column {
                                 Text(
                                     text = if (isEn) "Expense / Merchant Name" else "Nama Pengeluaran / Merchant",
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = sakuColors.textDark
                                 )
@@ -812,73 +771,28 @@ fun AddTransactionScreen(
                                     singleLine = true,
                                     placeholder = {
                                         Text(
-                                            text = if (isEn) "e.g. Lunch / Superindo" else "Contoh: Makan Siang / Superindo",
+                                            text = if (isEn) "e.g. Lunch / Supermarket" else "Contoh: Makan Siang / Superindo",
                                             fontSize = 13.sp,
                                             color = sakuColors.textMuted
                                         )
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = sakuColors.inputBg,
-                                        unfocusedContainerColor = sakuColors.inputBg,
-                                        focusedBorderColor = sakuColors.primary,
-                                        unfocusedBorderColor = sakuColors.inputBorder
-                                    )
+                                    colors = inputColors
                                 )
                             }
 
-                            // Category Quick Chips
-                            Column {
-                                Text(
-                                    text = if (isEn) "Category" else "Kategori",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                val categoryOptions = listOf(
-                                    CategoryType.FOOD to (if (isEn) "Food" else "Makan"),
-                                    CategoryType.TRANSPORT to (if (isEn) "Transport" else "Transport"),
-                                    CategoryType.ENTERTAINMENT to (if (isEn) "Leisure" else "Hiburan"),
-                                    CategoryType.GENERAL to (if (isEn) "Bills" else "Tagihan")
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    categoryOptions.forEach { (catType, catLabel) ->
-                                        val isSelected = ocrCategoryType == catType
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (isSelected) sakuColors.chipActiveBg else sakuColors.trackBg)
-                                                .border(
-                                                    1.dp,
-                                                    if (isSelected) sakuColors.primary else sakuColors.border,
-                                                    RoundedCornerShape(10.dp)
-                                                )
-                                                .clickable { ocrCategoryType = catType }
-                                                .padding(vertical = 7.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = catLabel,
-                                                fontSize = 11.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) sakuColors.chipActiveText else sakuColors.textDark,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            // Category Quick Chips with Monoline Icons
+                            CategorySelectorRow(
+                                isEn = isEn,
+                                selectedCategory = ocrCategoryType,
+                                onSelectCategory = { ocrCategoryType = it }
+                            )
 
                             // Editable Date & Time
                             Column {
                                 Text(
                                     text = strings.transactionDateLabel,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = sakuColors.textDark
                                 )
@@ -890,18 +804,13 @@ fun AddTransactionScreen(
                                     singleLine = true,
                                     placeholder = {
                                         Text(
-                                            text = if (isEn) "e.g. 21 Nov 2026, 14:30" else "Contoh: 21 Nov 2026, 14:30",
+                                            text = if (isEn) "e.g. 28 Nov 2026, 14:30" else "Contoh: 28 Nov 2026, 14:30",
                                             fontSize = 13.sp,
                                             color = sakuColors.textMuted
                                         )
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = sakuColors.inputBg,
-                                        unfocusedContainerColor = sakuColors.inputBg,
-                                        focusedBorderColor = sakuColors.primary,
-                                        unfocusedBorderColor = sakuColors.inputBorder
-                                    )
+                                    colors = inputColors
                                 )
                             }
 
@@ -909,7 +818,7 @@ fun AddTransactionScreen(
                             Column {
                                 Text(
                                     text = strings.detailNotes,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = sakuColors.textDark
                                 )
@@ -928,219 +837,111 @@ fun AddTransactionScreen(
                                         )
                                     },
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = sakuColors.inputBg,
-                                        unfocusedContainerColor = sakuColors.inputBg,
-                                        focusedBorderColor = sakuColors.primary,
-                                        unfocusedBorderColor = sakuColors.inputBorder
-                                    )
+                                    colors = inputColors
                                 )
                             }
+                        }
                         }
                     }
                 }
 
                 // CTA Button: Simpan Transaksi Struk
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color(0x33114232))
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(sakuColors.primary)
-                            .clickable {
-                                dataRepository.addTransaction(
-                                    title = ocrMerchant,
-                                    amount = ocrAmount,
-                                    isExpense = ocrCategoryType != CategoryType.INCOME,
-                                    categoryType = ocrCategoryType,
-                                    pocketName = ocrPocket,
-                                    dateText = ocrDate,
-                                    notes = ocrNotes,
-                                    method = if (ocrEngine == 0) "Offline ML Kit OCR" else "Gemini Vision AI"
-                                )
-                                onNavigateBack()
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        PrimarySubmitButton(
+                            label = if (isEn) "Save Scanned Receipt" else "Simpan Transaksi Struk",
+                            onClick = {
+                                if (ocrAmount <= 0L) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (isEn) "Please enter the transaction amount first"
+                                            else "Masukkan nominal transaksi terlebih dahulu"
+                                        )
+                                    }
+                                } else {
+                                    val resolvedTitle = ocrMerchant.trim().ifBlank {
+                                        if (isEn) "Receipt Expense" else "Transaksi Struk"
+                                    }
+                                    val methodText = if (ocrEngine == 1) {
+                                        "Gemini Vision AI"
+                                    } else {
+                                        if (isEn) "Local Receipt Photo" else "Foto Struk (Lokal)"
+                                    }
+                                    submitTransactionWithOverbudgetCheck(
+                                        title = resolvedTitle,
+                                        amount = ocrAmount,
+                                        txIsExpense = ocrCategoryType != CategoryType.INCOME,
+                                        categoryType = ocrCategoryType,
+                                        pocketName = ocrPocket,
+                                        dateText = ocrDate.ifBlank { currentFormattedDateTime(isEn) },
+                                        notes = ocrNotes.trim(),
+                                        method = methodText
+                                    )
+                                }
                             }
-                            .padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (isEn) "Save Scanned Receipt" else "Simpan Transaksi Struk",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Check),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        )
                     }
                 }
             } else {
                 // ==========================================
-                // TAB 1: INPUT MANUAL (Frame 808)
+                // TAB 1: INPUT MANUAL (Hero-Amount-First Card)
                 // ==========================================
 
-                // Toggle Pengeluaran vs Pemasukan
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(sakuColors.trackBg, RoundedCornerShape(14.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // Pengeluaran
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (isExpense) Color(0xFFFFF1F2) else Color.Transparent)
-                                .clickable { isExpense = true }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.NorthEast,
-                                    contentDescription = null,
-                                    tint = if (isExpense) SakuExpenseRed else sakuColors.textSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = strings.transactionTypeExpense,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isExpense) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isExpense) SakuExpenseRed else sakuColors.textSecondary
-                                )
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        ManualAmountHeroCard(
+                            isEn = isEn,
+                            isExpense = isExpense,
+                            amount = manualAmount,
+                            expenseLabel = if (isEn) "Out" else "Keluar",
+                            incomeLabel = if (isEn) "In" else "Masuk",
+                            amountTransformation = amountTransformation,
+                            focusRequester = amountFocusRequester,
+                            onToggleExpense = { isExpense = it },
+                            onAmountInputChange = { input ->
+                                manualAmount = parseSafeAmount(input, manualAmount)
+                            },
+                            onAddDelta = { delta ->
+                                manualAmount = (manualAmount + delta).coerceAtMost(MAX_AMOUNT_VALUE)
                             }
-                        }
-
-                        // Pemasukan
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (!isExpense) SakuMint else Color.Transparent)
-                                .clickable { isExpense = false }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.SouthWest,
-                                    contentDescription = null,
-                                    tint = if (!isExpense) SakuIncomeGreen else sakuColors.textSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = strings.transactionTypeIncome,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (!isExpense) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (!isExpense) SakuIncomeGreen else sakuColors.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Nominal Amount Hero Card
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = Color(0x0A000000))
-                            .background(sakuColors.cardBg, RoundedCornerShape(20.dp))
-                            .border(1.dp, sakuColors.cardBorder, RoundedCornerShape(20.dp))
-                            .padding(18.dp)
-                    ) {
-                        Column {
-                            Text(
-                                text = if (isExpense) (if (isEn) "Expense Amount" else "Nominal Pengeluaran") else (if (isEn) "Income Amount" else "Nominal Pemasukan"),
-                                fontSize = 13.sp,
-                                color = sakuColors.textSecondary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = formatRupiah(manualAmount),
-                                    fontSize = 28.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = sakuColors.textDark
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(2.dp)
-                                        .height(26.dp)
-                                        .background(sakuColors.secondary, RoundedCornerShape(1.dp))
-                                    )
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            // Quick chips: +10rb, +50rb, +100rb, +500rb
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                listOf(
-                                    Pair(if (isEn) "+10k" else "+10rb", 10000L),
-                                    Pair(if (isEn) "+50k" else "+50rb", 50000L),
-                                    Pair(if (isEn) "+100k" else "+100rb", 100000L),
-                                    Pair(if (isEn) "+500k" else "+500rb", 500000L)
-                                ).forEach { (label, value) ->
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(sakuColors.trackBg)
-                                            .clickable { manualAmount += value }
-                                            .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = sakuColors.textDark
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        )
                     }
                 }
 
                 // Form Details Card
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = Color(0x0A000000))
-                            .background(sakuColors.cardBg, RoundedCornerShape(20.dp))
-                            .border(1.dp, sakuColors.cardBorder, RoundedCornerShape(20.dp))
-                            .padding(18.dp)
-                    ) {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                                .background(sakuColors.cardBg, RoundedCornerShape(20.dp))
+                                .border(1.dp, sakuColors.cardBorder, RoundedCornerShape(20.dp))
+                                .padding(18.dp)
+                        ) {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            // Pos Kantong Tujuan
-                            PocketSelectorSection(
-                                label = "${strings.selectPocketLabel}:",
-                                pockets = availablePocketNames,
-                                selectedPocket = manualPocket,
-                                onSelectPocket = { manualPocket = it },
-                                localizeName = { strings.localizePocketName(it) },
-                                isBoldLabel = true
-                            )
+                            // Contextual Destination / Source Pocket
+                            if (isExpense) {
+                                PocketSelectorSection(
+                                    label = "${strings.selectPocketLabel}:",
+                                    pockets = availablePocketNames,
+                                    selectedPocket = manualPocket,
+                                    onSelectPocket = { manualPocket = it },
+                                    localizeName = { strings.localizePocketName(it) }
+                                )
+                            } else {
+                                PocketSelectorSection(
+                                    label = if (isEn) "Deposit to Fund Source:" else "Masuk ke Sumber Dana:",
+                                    pockets = availableIncomeDestinations,
+                                    selectedPocket = manualIncomeDestination,
+                                    onSelectPocket = { manualIncomeDestination = it },
+                                    localizeName = { strings.localizePocketName(it) }
+                                )
+                            }
 
-                            // Tanggal & Waktu
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
+
+                            // Editable Tanggal & Waktu
                             Column {
                                 Text(
                                     text = strings.transactionDateLabel,
@@ -1149,19 +950,21 @@ fun AddTransactionScreen(
                                     color = sakuColors.textDark
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(sakuColors.inputBg, RoundedCornerShape(12.dp))
-                                        .border(1.dp, sakuColors.inputBorder, RoundedCornerShape(12.dp))
-                                        .padding(12.dp)
-                                ) {
-                                    Text(
-                                        text = manualDate,
-                                        fontSize = 13.sp,
-                                        color = sakuColors.textDark
-                                    )
-                                }
+                                OutlinedTextField(
+                                    value = manualDate,
+                                    onValueChange = { manualDate = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    placeholder = {
+                                        Text(
+                                            text = if (isEn) "e.g. 28 Nov 2026, 18:30" else "Contoh: 28 Nov 2026, 18:30",
+                                            fontSize = 13.sp,
+                                            color = sakuColors.textMuted
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = inputColors
+                                )
                             }
 
                             // Catatan / Keterangan
@@ -1177,112 +980,82 @@ fun AddTransactionScreen(
                                     value = manualNote,
                                     onValueChange = { manualNote = it },
                                     modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                    maxLines = 3,
+                                    placeholder = {
+                                        Text(
+                                            text = if (isExpense) {
+                                                if (isEn) "e.g. Fuel refill & lunch" else "Contoh: Isi bensin atau makan siang"
+                                            } else {
+                                                if (isEn) "e.g. Salary, bonus, or project fee" else "Contoh: Gaji bulanan atau bonus proyek"
+                                            },
+                                            fontSize = 13.sp,
+                                            color = sakuColors.textMuted
+                                        )
+                                    },
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = sakuColors.inputBg,
-                                        unfocusedContainerColor = sakuColors.inputBg,
-                                        focusedBorderColor = sakuColors.primary,
-                                        unfocusedBorderColor = sakuColors.inputBorder,
-                                        focusedTextColor = sakuColors.textDark,
-                                        unfocusedTextColor = sakuColors.textDark
-                                    )
+                                    colors = inputColors
                                 )
                             }
 
-                            // Bukti Transaksi Button
-                            Column {
-                                Text(
-                                    text = if (isEn) "Transaction Proof (Optional)" else "Bukti Transaksi (Opsional)",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                if (manualProofBitmap != null) {
-                                    Image(
-                                        bitmap = manualProofBitmap,
-                                        contentDescription = if (isEn) "Transaction proof" else "Bukti transaksi",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(140.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                                            .clickable { showManualProofPickerDialog = true }
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(sakuColors.surface)
-                                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                                        .clickable { showManualProofPickerDialog = true }
-                                        .padding(vertical = 12.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (manualProofBitmap != null) {
-                                            if (isEn) "Change Photo / Payment Receipt" else "Ganti Foto / Bukti Bayar"
-                                        } else {
-                                            if (isEn) "+ Attach Photo / Payment Receipt" else "+ Lampirkan Foto / Bukti Bayar"
-                                        },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = sakuColors.textSecondary
-                                    )
-                                }
-                            }
+                            // Compact 1-Row Proof Attachment Strip (differentiated from Scan tab)
+                            CompactProofAttachmentStrip(
+                                isEn = isEn,
+                                proofBitmap = manualProofBitmap,
+                                onCameraClick = { launchSystemCamera(target = 1) },
+                                onGalleryClick = { launchGalleryPicker(target = 1) },
+                                onRemoveClick = { manualProofUri = null }
+                            )
+                        }
                         }
                     }
                 }
 
-                // CTA Button: Simpan Transaksi Manual
+                // Adaptive CTA Button: Simpan Pengeluaran / Simpan Pemasukan
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = Color(0x33114232))
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(sakuColors.primary)
-                            .clickable {
-                                val catType = when (manualPocket) {
-                                    "Kebutuhan Pokok" -> CategoryType.FOOD
-                                    "Transportasi" -> CategoryType.TRANSPORT
-                                    "Keinginan", "Hiburan" -> CategoryType.ENTERTAINMENT
-                                    else -> if (isExpense) CategoryType.GENERAL else CategoryType.INCOME
-                                }
-                                dataRepository.addTransaction(
-                                    title = if (manualNote.isNotBlank()) manualNote else (if (isExpense) (if (isEn) "Manual Expense" else "Pengeluaran Manual") else (if (isEn) "Manual Income" else "Pemasukan Manual")),
-                                    amount = manualAmount,
-                                    isExpense = isExpense,
-                                    categoryType = if (isExpense) catType else CategoryType.INCOME,
-                                    pocketName = manualPocket,
-                                    dateText = manualDate,
-                                    notes = manualNote,
-                                    method = if (isEn) "Manual Input" else "Input Manual"
-                                )
-                                onNavigateBack()
-                            }
-                            .padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = strings.saveTransactionBtn,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Check),
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        val submitLabel = if (isExpense) {
+                            if (isEn) "Save Expense" else "Simpan Pengeluaran"
+                        } else {
+                            if (isEn) "Save Income" else "Simpan Pemasukan"
                         }
+                        PrimarySubmitButton(
+                            label = submitLabel,
+                            onClick = {
+                                if (manualAmount <= 0L) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (isEn) "Please enter the transaction amount first"
+                                            else "Masukkan nominal transaksi terlebih dahulu"
+                                        )
+                                    }
+                                } else {
+                                    val targetPocket = if (isExpense) manualPocket else manualIncomeDestination
+                                    val catType = resolveManualCategoryType(
+                                        isExpense = isExpense,
+                                        pocketName = targetPocket,
+                                        pockets = pocketsData.pockets
+                                    )
+                                    val resolvedTitle = manualNote.trim().ifBlank {
+                                        if (isExpense) {
+                                            if (isEn) "Manual Expense" else "Pengeluaran Manual"
+                                        } else {
+                                            if (isEn) "Manual Income" else "Pemasukan Manual"
+                                        }
+                                    }
+                                    submitTransactionWithOverbudgetCheck(
+                                        title = resolvedTitle,
+                                        amount = manualAmount,
+                                        txIsExpense = isExpense,
+                                        categoryType = catType,
+                                        pocketName = targetPocket,
+                                        dateText = manualDate.ifBlank { currentFormattedDateTime(isEn) },
+                                        notes = manualNote.trim(),
+                                        method = if (isEn) "Manual Input" else "Input Manual"
+                                    )
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -1293,45 +1066,870 @@ fun AddTransactionScreen(
         }
     }
 
-    if (showManualProofPickerDialog) {
+    pendingOverbudgetSave?.let { pending ->
         AlertDialog(
-            onDismissRequest = { showManualProofPickerDialog = false },
+            onDismissRequest = { pendingOverbudgetSave = null },
+            containerColor = sakuColors.surface,
+            titleContentColor = sakuColors.textDark,
+            textContentColor = sakuColors.textSecondary,
             title = {
                 Text(
-                    text = if (isEn) "Attach Transaction Proof" else "Lampirkan Bukti Transaksi",
+                    text = if (isEn) "Budget Limit Exceeded" else "Melebihi Batas Anggaran",
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
+                val localizedPocket = strings.localizePocketName(pending.pocketName)
                 Text(
-                    text = if (isEn) "Choose how to add the receipt or payment proof photo."
-                    else "Pilih sumber foto untuk melampirkan bukti pembayaran."
+                    text = if (isEn) {
+                        "This transaction pushes \"$localizedPocket\" to ${formatRupiah(pending.projectedSpent)} (limit ${formatRupiah(pending.pocketLimit)}). Save anyway?"
+                    } else {
+                        "Transaksi ini membuat alokasi \"$localizedPocket\" menjadi ${formatRupiah(pending.projectedSpent)} dari batas ${formatRupiah(pending.pocketLimit)}. Lanjutkan simpan?"
+                    },
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showManualProofPickerDialog = false
-                        launchSystemCamera(target = 1)
+                        pendingOverbudgetSave = null
+                        dataRepository.addTransaction(
+                            title = pending.title,
+                            amount = pending.amount,
+                            isExpense = pending.isExpense,
+                            categoryType = pending.categoryType,
+                            pocketName = pending.pocketName,
+                            dateText = pending.dateText,
+                            notes = pending.notes,
+                            method = pending.method
+                        )
+                        onNavigateBack()
                     }
                 ) {
-                    Text(if (isEn) "Camera" else "Kamera")
+                    Text(
+                        text = if (isEn) "Continue & Save" else "Lanjutkan Simpan",
+                        color = SakuExpenseRed,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        showManualProofPickerDialog = false
-                        activeCaptureTarget = 1
-                        galleryLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
-                ) {
-                    Text(if (isEn) "Gallery" else "Galeri")
+                TextButton(onClick = { pendingOverbudgetSave = null }) {
+                    Text(
+                        text = strings.cancel,
+                        color = sakuColors.textSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun sakuInputFieldColors(sakuColors: SakuColorScheme) = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = sakuColors.inputBg,
+    unfocusedContainerColor = sakuColors.inputBg,
+    focusedBorderColor = sakuColors.title,
+    unfocusedBorderColor = sakuColors.inputBorder,
+    focusedTextColor = sakuColors.textDark,
+    unfocusedTextColor = sakuColors.textDark
+)
+
+@Composable
+private fun AddModeTabButton(
+    label: String,
+    @DrawableRes iconRes: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    val contentColor = if (isSelected) sakuColors.chipActiveText else sakuColors.pillText
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isSelected) sakuColors.chipActiveBg else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnifiedReceiptScannerCard(
+    isEn: Boolean,
+    ocrEngine: Int,
+    hasGeminiKey: Boolean,
+    capturedBitmap: androidx.compose.ui.graphics.ImageBitmap?,
+    onSelectEngine: (Int) -> Unit,
+    onSetupApiClick: () -> Unit,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+            .padding(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Card Header with Compact Inline Engine Pill (replaces second full-width tab bar)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AutoFitSingleLineText(
+                    text = if (isEn) "Receipt Photo" else "Foto Struk",
+                    color = sakuColors.textDark,
+                    maxFontSize = 14.sp,
+                    minFontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .background(sakuColors.trackBg, CircleShape)
+                        .border(1.dp, sakuColors.border, CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactInlinePillOption(
+                        label = if (isEn) "Local" else "Lokal",
+                        iconRes = SakuIcons.Flash,
+                        isSelected = ocrEngine == 0,
+                        selectedBg = sakuColors.surface,
+                        selectedBorder = sakuColors.title,
+                        selectedText = sakuColors.textDark,
+                        selectedIconTint = sakuColors.secondary,
+                        unselectedText = sakuColors.textSecondary,
+                        onClick = { onSelectEngine(0) }
+                    )
+                    CompactInlinePillOption(
+                        label = "Gemini",
+                        iconRes = SakuIcons.AiGemini,
+                        isSelected = ocrEngine == 1,
+                        selectedBg = sakuColors.surface,
+                        selectedBorder = sakuColors.title,
+                        selectedText = sakuColors.textDark,
+                        selectedIconTint = sakuColors.secondary,
+                        unselectedText = sakuColors.textSecondary,
+                        onClick = { onSelectEngine(1) }
+                    )
+                }
+            }
+
+            // Contextual Engine Status Strip
+            if (ocrEngine == 1 && !hasGeminiKey) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(sakuColors.surfaceVariant, RoundedCornerShape(12.dp))
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isEn) "Gemini API Key not set yet" else "Gemini API Key belum diatur",
+                        fontSize = 12.sp,
+                        color = sakuColors.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onSetupApiClick)
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isEn) "Set API ›" else "Atur API ›",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = when {
+                        ocrEngine == 1 -> if (isEn) {
+                            "Gemini Vision AI will extract total, merchant, and date automatically."
+                        } else {
+                            "Gemini Vision AI akan mengekstrak nominal, merchant, dan tanggal otomatis."
+                        }
+                        else -> if (isEn) {
+                            "Local mode: attach a receipt photo and complete details quickly below."
+                        } else {
+                            "Mode lokal: lampirkan foto struk lalu isi rincian cepat di bawah."
+                        }
+                    },
+                    fontSize = 12.sp,
+                    color = sakuColors.textSecondary,
+                    lineHeight = 17.sp
+                )
+            }
+
+            if (capturedBitmap != null) {
+                Image(
+                    bitmap = capturedBitmap,
+                    contentDescription = if (isEn) "Captured receipt" else "Foto struk",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
+                )
+                // Asymmetric retake actions: Primary Camera dominant, Secondary Gallery lighter
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    PrimaryCameraActionButton(
+                        label = if (isEn) "Retake Photo" else "Foto Ulang",
+                        onClick = onCameraClick,
+                        modifier = Modifier.weight(1.35f)
+                    )
+                    SecondaryGalleryActionButton(
+                        label = if (isEn) "Gallery" else "Galeri",
+                        onClick = onGalleryClick,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                // Dashed Viewfinder Zone matching SAKU Bento tile style
+                val dashedColor = if (sakuColors.isDark) Color(0xFF2B624E) else Color(0xFFC9C4B4)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(sakuColors.surfaceVariant)
+                ) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val strokeWidth = 1.25.dp.toPx()
+                        val inset = strokeWidth / 2f
+                        drawRoundRect(
+                            color = dashedColor,
+                            topLeft = Offset(inset, inset),
+                            size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                            cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                            style = Stroke(
+                                width = strokeWidth,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                            )
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(sakuColors.pillBg, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ScanOcr),
+                                contentDescription = null,
+                                tint = sakuColors.pillText,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Text(
+                            text = if (isEn) "Scan or Upload Receipt" else "Pindai atau Unggah Struk",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.textDark,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = if (isEn) {
+                                "Point camera at receipt or import from your gallery."
+                            } else {
+                                "Bidik struk belanja dengan kamera utama atau impor dari galeri."
+                            },
+                            fontSize = 12.sp,
+                            color = sakuColors.textSecondary,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 17.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        // Clear CTA Hierarchy: Full Primary Camera + Outlined Secondary Gallery
+                        PrimaryCameraActionButton(
+                            label = if (isEn) "Open Camera" else "Buka Kamera",
+                            onClick = onCameraClick,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SecondaryGalleryActionButton(
+                            label = if (isEn) "Choose from Gallery" else "Pilih Galeri",
+                            onClick = onGalleryClick,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManualAmountHeroCard(
+    isEn: Boolean,
+    isExpense: Boolean,
+    amount: Long,
+    expenseLabel: String,
+    incomeLabel: String,
+    amountTransformation: VisualTransformation,
+    focusRequester: FocusRequester,
+    onToggleExpense: (Boolean) -> Unit,
+    onAmountInputChange: (String) -> Unit,
+    onAddDelta: (Long) -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val expenseBg = if (sakuColors.isDark) sakuColors.logoutBg else SakuExpenseTag
+    val expenseBorder = if (sakuColors.isDark) sakuColors.logoutBorder else Color(0xFFFECDD3)
+    val expenseContent = if (sakuColors.isDark) sakuColors.logoutText else SakuExpenseRed
+    val incomeBg = sakuColors.pillBg
+    val incomeBorder = if (sakuColors.isDark) SakuEmerald else Color(0xFFA7F3D0)
+    val incomeContent = if (sakuColors.isDark) SakuEmeraldLight else SakuIncomeGreen
+
+    val activeBorder = if (isExpense) expenseBorder else incomeBorder
+    val amountAccent = if (amount == 0L) sakuColors.textDark else if (isExpense) expenseContent else incomeContent
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.cardBg, RoundedCornerShape(20.dp))
+            .border(1.dp, activeBorder, RoundedCornerShape(20.dp))
+            .padding(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Card Header: Contextual Label + Compact Inline Flow Polarity Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AutoFitSingleLineText(
+                    text = if (isEn) "Amount" else "Nominal",
+                    color = sakuColors.textSecondary,
+                    maxFontSize = 14.sp,
+                    minFontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .background(sakuColors.trackBg, CircleShape)
+                        .border(1.dp, sakuColors.border, CircleShape)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactInlinePillOption(
+                        label = expenseLabel,
+                        iconRes = SakuIcons.LinkExt,
+                        isSelected = isExpense,
+                        selectedBg = expenseBg,
+                        selectedBorder = expenseBorder,
+                        selectedText = expenseContent,
+                        selectedIconTint = expenseContent,
+                        unselectedText = sakuColors.textSecondary,
+                        onClick = { onToggleExpense(true) }
+                    )
+                    CompactInlinePillOption(
+                        label = incomeLabel,
+                        iconRes = SakuIcons.ArrowInflow,
+                        isSelected = !isExpense,
+                        selectedBg = incomeBg,
+                        selectedBorder = incomeBorder,
+                        selectedText = incomeContent,
+                        selectedIconTint = incomeContent,
+                        unselectedText = sakuColors.textSecondary,
+                        onClick = { onToggleExpense(false) }
+                    )
+                }
+            }
+
+            // Single Unified Hero Amount Input (eliminates duplicate Rp 0 display)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(sakuColors.trackBg)
+                    .border(1.dp, sakuColors.inputBorder, RoundedCornerShape(14.dp))
+                    .semantics { contentDescription = formatRupiah(amount) }
+                    .clickable { focusRequester.requestFocus() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when {
+                        amount == 0L -> "Rp "
+                        isExpense -> "-Rp "
+                        else -> "+Rp "
+                    },
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = amountAccent,
+                    style = TabularStyle
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (amount == 0L) {
+                        Text(
+                            text = "0",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.textMuted,
+                            style = TabularStyle
+                        )
+                    }
+                    BasicTextField(
+                        value = if (amount > 0L) amount.toString() else "",
+                        onValueChange = onAmountInputChange,
+                        singleLine = true,
+                        visualTransformation = amountTransformation,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        textStyle = TabularStyle.copy(
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = amountAccent
+                        ),
+                        cursorBrush = SolidColor(sakuColors.title),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                }
+            }
+
+            QuickAmountChips(
+                isEn = isEn,
+                onAddDelta = onAddDelta
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactProofAttachmentStrip(
+    isEn: Boolean,
+    proofBitmap: androidx.compose.ui.graphics.ImageBitmap?,
+    onCameraClick: () -> Unit,
+    onGalleryClick: () -> Unit,
+    onRemoveClick: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    if (proofBitmap != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEn) "Transaction Proof (Optional)" else "Bukti Transaksi (Opsional)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textDark
+                )
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onRemoveClick)
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isEn) "Remove" else "Hapus",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sakuColors.logoutText
+                    )
+                }
+            }
+            Image(
+                bitmap = proofBitmap,
+                contentDescription = if (isEn) "Transaction proof" else "Bukti transaksi",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PrimaryCameraActionButton(
+                    label = if (isEn) "Take Photo" else "Ambil Foto",
+                    onClick = onCameraClick,
+                    modifier = Modifier.weight(1.25f)
+                )
+                SecondaryGalleryActionButton(
+                    label = if (isEn) "Gallery" else "Galeri",
+                    onClick = onGalleryClick,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(sakuColors.surfaceVariant, RoundedCornerShape(14.dp))
+                .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isEn) "Transaction Proof" else "Bukti Transaksi",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textDark
+                )
+                Text(
+                    text = if (isEn) "Optional • Camera or gallery" else "Opsional • Kamera atau galeri",
+                    fontSize = 12.sp,
+                    color = sakuColors.textSecondary
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.pillBg)
+                        .clickable(onClick = onCameraClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.Camera),
+                        contentDescription = if (isEn) "Take Photo" else "Ambil Foto",
+                        tint = sakuColors.pillText,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.surface)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onGalleryClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.Gallery),
+                        contentDescription = if (isEn) "Gallery" else "Galeri",
+                        tint = sakuColors.textDark,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactInlinePillOption(
+    label: String,
+    @DrawableRes iconRes: Int,
+    isSelected: Boolean,
+    selectedBg: Color,
+    selectedBorder: Color,
+    selectedText: Color,
+    selectedIconTint: Color,
+    unselectedText: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .clip(CircleShape)
+            .background(if (isSelected) selectedBg else Color.Transparent)
+            .border(
+                width = if (isSelected) 1.dp else 0.dp,
+                color = if (isSelected) selectedBorder else Color.Transparent,
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = if (isSelected) selectedIconTint else unselectedText,
+            modifier = Modifier.size(14.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) selectedText else unselectedText,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun PrimaryCameraActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(sakuColors.chipActiveBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = SakuIcons.Camera),
+            contentDescription = null,
+            tint = sakuColors.chipActiveText,
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = sakuColors.chipActiveText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun SecondaryGalleryActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    Row(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(sakuColors.surface)
+            .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = SakuIcons.Gallery),
+            contentDescription = null,
+            tint = sakuColors.textDark,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = sakuColors.textDark,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategorySelectorRow(
+    isEn: Boolean,
+    selectedCategory: CategoryType,
+    onSelectCategory: (CategoryType) -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val categoryOptions = listOf(
+        CategoryType.FOOD to (if (isEn) "Food" else "Makan"),
+        CategoryType.TRANSPORT to "Transport",
+        CategoryType.ENTERTAINMENT to (if (isEn) "Leisure" else "Hiburan"),
+        CategoryType.GENERAL to (if (isEn) "General" else "Umum")
+    )
+    Column {
+        Text(
+            text = if (isEn) "Category" else "Kategori",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = sakuColors.textDark
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categoryOptions.forEach { (catType, catLabel) ->
+                val isSelected = selectedCategory == catType
+                val contentColor = if (isSelected) sakuColors.chipActiveText else sakuColors.textDark
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) sakuColors.chipActiveBg else sakuColors.trackBg)
+                        .border(
+                            1.dp,
+                            if (isSelected) sakuColors.title else sakuColors.border,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { onSelectCategory(catType) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.forCategoryType(catType)),
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = catLabel,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAmountChips(
+    isEn: Boolean,
+    onAddDelta: (Long) -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val chips = listOf(
+        Pair(if (isEn) "+10k" else "+10rb", 10000L),
+        Pair(if (isEn) "+50k" else "+50rb", 50000L),
+        Pair(if (isEn) "+100k" else "+100rb", 100000L),
+        Pair(if (isEn) "+500k" else "+500rb", 500000L)
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        chips.forEach { (label, value) ->
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(sakuColors.trackBg)
+                    .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                    .clickable { onAddDelta(value) }
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textDark,
+                    style = TabularStyle
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrimarySubmitButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = sakuColors.cardShadow)
+            .clip(RoundedCornerShape(16.dp))
+            .background(sakuColors.chipActiveBg)
+            .clickable(onClick = onClick)
+            .padding(vertical = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = sakuColors.chipActiveText
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                painter = painterResource(id = SakuIcons.Check),
+                contentDescription = null,
+                tint = sakuColors.chipActiveText,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
@@ -1342,17 +1940,16 @@ private fun PocketSelectorSection(
     pockets: List<String>,
     selectedPocket: String,
     onSelectPocket: (String) -> Unit,
-    localizeName: (String) -> String,
-    isBoldLabel: Boolean
+    localizeName: (String) -> String
 ) {
     val sakuColors = LocalSakuColors.current
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = label,
-            fontSize = if (isBoldLabel) 13.sp else 12.sp,
-            fontWeight = if (isBoldLabel) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (isBoldLabel) sakuColors.textDark else sakuColors.textSecondary
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = sakuColors.textDark
         )
         Spacer(modifier = Modifier.height(8.dp))
         FlowRow(
@@ -1364,21 +1961,22 @@ private fun PocketSelectorSection(
                 val isSelected = selectedPocket == pkt
                 Row(
                     modifier = Modifier
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (isSelected) sakuColors.chipActiveBg else sakuColors.chipInactiveBg)
                         .border(
                             width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) sakuColors.primary else sakuColors.border,
+                            color = if (isSelected) sakuColors.title else sakuColors.border,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable { onSelectPocket(pkt) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (isSelected) {
                         Icon(
-                            imageVector = Icons.Outlined.Check,
+                            painter = painterResource(id = SakuIcons.Check),
                             contentDescription = null,
                             tint = sakuColors.chipActiveText,
                             modifier = Modifier.size(14.dp)
@@ -1398,7 +1996,19 @@ private fun PocketSelectorSection(
     }
 }
 
-@Preview(name = "Scan Struk Screen", showBackground = true, device = Devices.PIXEL_7)
+@Composable
+fun AddTransactionBottomBar(
+    onTabSelected: (Int) -> Unit,
+    onFabClick: () -> Unit
+) {
+    SakuBottomNavigation(
+        selectedTab = 4,
+        onTabSelected = onTabSelected,
+        onFabClick = onFabClick
+    )
+}
+
+@Preview(name = "Page Tambah - Pindai Struk Light", showBackground = true, device = Devices.PIXEL_7)
 @Composable
 fun AddTransactionScanPreview() {
     SAKUTheme {
@@ -1406,10 +2016,36 @@ fun AddTransactionScanPreview() {
     }
 }
 
-@Preview(name = "Input Manual Screen", showBackground = true, device = Devices.PIXEL_7)
+@Preview(
+    name = "Page Tambah - Pindai Struk Dark",
+    showBackground = true,
+    device = Devices.PIXEL_7,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+fun AddTransactionScanDarkPreview() {
+    SAKUTheme(darkTheme = true) {
+        AddTransactionScreen(initialTab = 0)
+    }
+}
+
+@Preview(name = "Page Tambah - Input Manual Light", showBackground = true, device = Devices.PIXEL_7)
 @Composable
 fun AddTransactionManualPreview() {
     SAKUTheme {
+        AddTransactionScreen(initialTab = 1)
+    }
+}
+
+@Preview(
+    name = "Page Tambah - Input Manual Dark",
+    showBackground = true,
+    device = Devices.PIXEL_7,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+fun AddTransactionManualDarkPreview() {
+    SAKUTheme(darkTheme = true) {
         AddTransactionScreen(initialTab = 1)
     }
 }

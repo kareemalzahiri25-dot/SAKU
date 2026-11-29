@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,12 +17,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -35,7 +40,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -61,6 +65,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +84,10 @@ import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.localizeTransactionTitle
 import com.saku.app.data.toDetail
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveMainScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
+import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.SakuBottomNavigation
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.LocalSakuColors
@@ -224,40 +233,40 @@ fun ReportsScreen(
         rawCategories.sortedBy { it.amount }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background,
+    SakuAdaptiveMainScaffold(
+        selectedTab = 2,
+        onTabSelected = { tab ->
+            when (tab) {
+                0 -> onNavigateToHome()
+                1 -> onNavigateToPockets()
+                2 -> { /* already here */ }
+                3 -> onNavigateToProfile()
+            }
+        },
+        onFabClick = onNavigateToAdd,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            ReportsBottomBar(
-                onTabSelected = { tab ->
-                    when (tab) {
-                        0 -> onNavigateToHome()
-                        1 -> onNavigateToPockets()
-                        2 -> { /* already here */ }
-                        3 -> onNavigateToProfile()
-                    }
-                },
-                onFabClick = onNavigateToAdd
-            )
-        }
-    ) { innerPadding ->
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = if (adaptive.isExpanded) 1040.dp else 680.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // ==========================================
             // 1. TOP BAR: Title + Month Dropdown + Ekspor Excel (Adaptive ConstraintLayout)
             // ==========================================
             item {
-                ConstraintLayout(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    ConstraintLayout(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                    ) {
                     val (titleRef, periodRef, exportRef) = createRefs()
                     val topRowBarrier = createBottomBarrier(titleRef, exportRef)
 
@@ -337,11 +346,12 @@ fun ReportsScreen(
                                 horizontalBias = 0f
                                 width = Dimension.preferredWrapContent
                             }
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(sakuColors.surface)
                             .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
                             .clickable { showMonthPicker = true }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = "$periodLabel ▾",
@@ -353,382 +363,38 @@ fun ReportsScreen(
                         )
                     }
                 }
+                }
             }
 
             // ==========================================
             // 2. PERIOD SELECTOR TABS: [Mingguan | Bulanan | Tahunan]
             // ==========================================
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(sakuColors.trackBg, RoundedCornerShape(20.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    listOf(strings.periodWeekly, strings.periodMonthly, strings.periodYearly).forEachIndexed { index, period ->
-                        val isSelected = periodTab == index
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(17.dp))
-                                .background(if (isSelected) sakuColors.chipActiveBg else Color.Transparent)
-                                .clickable { periodTab = index }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = period,
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) sakuColors.chipActiveText else sakuColors.chipInactiveText
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ==========================================
-            // 3. TOTAL EXPENSE & BAR CHART WITH X & Y AXES
-            // ==========================================
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(18.dp)
-                ) {
-                    Column {
-                        // Title & Amount Header
-                        Text(
-                            text = when (periodTab) {
-                                0 -> if (isEn) "Total Weekly Expenses" else "Total Pengeluaran Minggu Ini"
-                                2 -> if (isEn) "Total Yearly Expenses" else "Total Pengeluaran Tahun Ini"
-                                else -> if (isEn) "Total Monthly Expenses" else "Total Pengeluaran Bulan Ini"
-                            },
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = sakuColors.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = formatRupiah(totalExpense),
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = sakuColors.title
-                        )
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Coordinate Bar Chart with Sumbu X & Sumbu Y
-                        ExpenseCoordinateBarChart(
-                            periodTab = periodTab,
-                            allTransactions = allTransactions,
-                            currentExpense = totalExpense,
-                            isEn = isEn,
-                            primaryColor = sakuColors.primary,
-                            trackColor = sakuColors.trackBg,
-                            borderColor = sakuColors.border,
-                            titleColor = sakuColors.title,
-                            textSecondary = sakuColors.textSecondary
-                        )
-                    }
-                }
-            }
-
-            // ==========================================
-            // 4. PENGELUARAN PER KATEGORI & DONUT CHART CANVAS (ConstraintLayout)
-            // ==========================================
-            item {
-                val selectedCategory = categories.firstOrNull { it.name == selectedCategoryName }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(18.dp)
-                ) {
-                    ConstraintLayout(modifier = Modifier.fillMaxWidth()) {
-                        val (catTitleRef, sortBtnRef, donutChartRef, breakdownRef, detailInfoRef, viewDetailBtnRef) = createRefs()
-                        val headerBarrier = createBottomBarrier(catTitleRef, sortBtnRef)
-                        val chartBarrier = createBottomBarrier(donutChartRef, breakdownRef)
-
-                        Text(
-                            text = strings.expenseByCategoryTitle,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = sakuColors.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.constrainAs(catTitleRef) {
-                                top.linkTo(parent.top)
-                                start.linkTo(parent.start)
-                                end.linkTo(sortBtnRef.start, margin = 8.dp)
-                                width = Dimension.fillToConstraints
-                            }
-                        )
-
-                        // Functional Sort Order Button
-                        Row(
-                            modifier = Modifier
-                                .constrainAs(sortBtnRef) {
-                                    top.linkTo(catTitleRef.top)
-                                    bottom.linkTo(catTitleRef.bottom)
-                                    end.linkTo(parent.end)
-                                    width = Dimension.preferredWrapContent
-                                }
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { sortCategoriesDesc = !sortCategoriesDesc }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SwapVert,
-                                contentDescription = "Urutkan",
-                                tint = sakuColors.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = if (sortCategoriesDesc) "Terbesar" else "Terkecil",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.primary
-                            )
-                        }
-
-                        // Real Segmented Donut Chart via Canvas (Tap slice to reveal % & nominal)
-                        SegmentedDonutChart(
-                            categories = categories,
-                            totalExpense = totalExpense,
-                            trackColor = sakuColors.trackBg,
-                            titleColor = sakuColors.title,
-                            textSecondary = sakuColors.textSecondary,
-                            selectedCategoryName = selectedCategoryName,
-                            onCategorySelected = { tappedName ->
-                                selectedCategoryName = if (selectedCategoryName == tappedName) null else tappedName
-                            },
-                            modifier = Modifier
-                                .size(96.dp)
-                                .constrainAs(donutChartRef) {
-                                    top.linkTo(headerBarrier, margin = 14.dp)
-                                    start.linkTo(parent.start)
-                                    bottom.linkTo(chartBarrier)
-                                    verticalBias = 0.5f
-                                }
-                        )
-
-                        // Category names only by default; percentages & nominals appear when pie chart is tapped
-                        Column(
-                            modifier = Modifier.constrainAs(breakdownRef) {
-                                top.linkTo(headerBarrier, margin = 14.dp)
-                                start.linkTo(donutChartRef.end, margin = 16.dp)
-                                end.linkTo(parent.end)
-                                width = Dimension.fillToConstraints
-                            },
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            categories.forEach { cat ->
-                                val isSelectedCat = selectedCategoryName == cat.name
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (isSelectedCat) cat.color.copy(alpha = 0.1f) else Color.Transparent
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .background(if (cat.amount > 0) cat.color else sakuColors.border, CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = cat.name,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelectedCat) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelectedCat) cat.color else sakuColors.textDark,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Tapped Pie Chart Info Banner (shows percentage & nominal when pie chart is pressed)
-                        if (selectedCategory != null) {
-                            Row(
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(sakuColors.trackBg, RoundedCornerShape(20.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        listOf(strings.periodWeekly, strings.periodMonthly, strings.periodYearly).forEachIndexed { index, period ->
+                            val isSelected = periodTab == index
+                            Box(
                                 modifier = Modifier
-                                    .constrainAs(detailInfoRef) {
-                                        top.linkTo(chartBarrier, margin = 12.dp)
-                                        start.linkTo(parent.start)
-                                        end.linkTo(parent.end)
-                                        width = Dimension.fillToConstraints
-                                    }
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(selectedCategory.color.copy(alpha = 0.12f))
-                                    .border(1.dp, selectedCategory.color.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(if (isSelected) sakuColors.chipActiveBg else Color.Transparent)
+                                    .clickable { periodTab = index }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(9.dp)
-                                            .background(selectedCategory.color, CircleShape)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = selectedCategory.name,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = sakuColors.title,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "${selectedCategory.percent}%",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = selectedCategory.color
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = formatRupiah(selectedCategory.amount),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = sakuColors.title
-                                    )
-                                }
-                            }
-                        } else {
-                            Text(
-                                text = if (isEn) "Tap the pie chart to see percentage & amount" else "Ketuk pie chart untuk melihat persentase & nominal",
-                                fontSize = 11.sp,
-                                color = sakuColors.textSecondary,
-                                modifier = Modifier.constrainAs(detailInfoRef) {
-                                    top.linkTo(chartBarrier, margin = 10.dp)
-                                    start.linkTo(parent.start)
-                                    end.linkTo(parent.end)
-                                    width = Dimension.fillToConstraints
-                                }
-                            )
-                        }
-
-                        // "Lihat Detail" Button
-                        Box(
-                            modifier = Modifier
-                                .constrainAs(viewDetailBtnRef) {
-                                    top.linkTo(detailInfoRef.bottom, margin = 12.dp)
-                                    start.linkTo(parent.start)
-                                    end.linkTo(parent.end)
-                                    bottom.linkTo(parent.bottom)
-                                    width = Dimension.fillToConstraints
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(sakuColors.trackBg)
-                                .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                                .clickable { showCategoryDetailSheet = true }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isEn) "View Details" else "Lihat Detail",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = sakuColors.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ==========================================
-            // 5. RINCIAN TRANSAKSI & FILTERED LIST
-            // ==========================================
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.transactionDetailTitle,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title
-                    )
-                    Text(
-                        text = "${filteredTransactions.size} ${if (isEn) "Transactions" else "Transaksi"}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = sakuColors.textSecondary
-                    )
-                }
-            }
-
-            // Standard Filter Pills with Vector Icons
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val yellowFilter = Color(0xFFEAB308)
-                    val brightGreenFilter = Color(0xFF22C55E)
-                    val filterOptions = listOf(
-                        TxFilterOption(strings.filterAll, Icons.Outlined.FormatListBulleted, yellowFilter, Color(0xFF142921)),
-                        TxFilterOption(strings.filterExpense, Icons.Outlined.NorthEast, SakuExpenseRed, Color.White),
-                        TxFilterOption(strings.filterIncome, Icons.Outlined.SouthWest, brightGreenFilter, Color.White)
-                    )
-
-                    filterOptions.forEachIndexed { index, option ->
-                        val label = option.label
-                        val icon = option.icon
-                        val activeBg = option.activeBg
-                        val activeContent = option.activeContent
-                        val isSelected = selectedTxFilter == index
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isSelected) activeBg else sakuColors.surface)
-                                .border(
-                                    1.dp,
-                                    if (isSelected) activeBg else activeBg.copy(alpha = 0.5f),
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .clickable { selectedTxFilter = index }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = label,
-                                    tint = if (isSelected) activeContent else activeBg,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = label,
-                                    fontSize = 12.sp,
+                                    text = period,
+                                    fontSize = 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) activeContent else sakuColors.chipInactiveText,
+                                    color = if (isSelected) sakuColors.chipActiveText else sakuColors.chipInactiveText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -738,134 +404,304 @@ fun ReportsScreen(
                 }
             }
 
-            // Grouped Transactions Container
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(16.dp)
-                ) {
-                    if (filteredTransactions.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp),
-                            contentAlignment = Alignment.Center
+            // ==========================================
+            // 3 & 4. TREND BAR CHART + CATEGORY BREAKDOWN (2 columns on expanded screens)
+            // ==========================================
+            if (adaptive.isExpanded) {
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Text(
-                                text = if (isEn) "No transactions found in this period" else "Belum ada transaksi di periode ini",
-                                fontSize = 13.sp,
-                                color = sakuColors.textSecondary
+                            TotalExpenseTrendCard(
+                                periodTab = periodTab,
+                                totalExpense = totalExpense,
+                                allTransactions = allTransactions,
+                                isEn = isEn,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CategoryBreakdownCard(
+                                title = strings.expenseByCategoryTitle,
+                                categories = categories,
+                                totalExpense = totalExpense,
+                                isEn = isEn,
+                                sortCategoriesDesc = sortCategoriesDesc,
+                                selectedCategoryName = selectedCategoryName,
+                                onToggleSort = { sortCategoriesDesc = !sortCategoriesDesc },
+                                onSelectCategory = { tappedName ->
+                                    selectedCategoryName = if (selectedCategoryName == tappedName) null else tappedName
+                                },
+                                onViewDetail = { showCategoryDetailSheet = true },
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                    } else {
-                        // Group by date text (e.g. "22 Nov 2026", "20 Nov 2026", etc.)
-                        val grouped = filteredTransactions.groupBy { tx ->
-                            tx.dateText.substringBefore(",")
+                    }
+                }
+            } else {
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        TotalExpenseTrendCard(
+                            periodTab = periodTab,
+                            totalExpense = totalExpense,
+                            allTransactions = allTransactions,
+                            isEn = isEn
+                        )
+                    }
+                }
+
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        CategoryBreakdownCard(
+                            title = strings.expenseByCategoryTitle,
+                            categories = categories,
+                            totalExpense = totalExpense,
+                            isEn = isEn,
+                            sortCategoriesDesc = sortCategoriesDesc,
+                            selectedCategoryName = selectedCategoryName,
+                            onToggleSort = { sortCategoriesDesc = !sortCategoriesDesc },
+                            onSelectCategory = { tappedName ->
+                                selectedCategoryName = if (selectedCategoryName == tappedName) null else tappedName
+                            },
+                            onViewDetail = { showCategoryDetailSheet = true }
+                        )
+                    }
+                }
+            }
+
+            // ==========================================
+            // 5. RINCIAN TRANSAKSI & FILTERED LIST
+            // ==========================================
+            item {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.transactionDetailTitle,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${filteredTransactions.size} ${if (isEn) "Transactions" else "Transaksi"}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = sakuColors.textSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // Standard Filter Pills with Vector Icons
+            item {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val yellowFilter = Color(0xFFEAB308)
+                        val brightGreenFilter = Color(0xFF22C55E)
+                        val filterOptions = listOf(
+                            TxFilterOption(strings.filterAll, Icons.Outlined.FormatListBulleted, yellowFilter, Color(0xFF142921)),
+                            TxFilterOption(strings.filterExpense, Icons.Outlined.NorthEast, SakuExpenseRed, Color.White),
+                            TxFilterOption(strings.filterIncome, Icons.Outlined.SouthWest, brightGreenFilter, Color.White)
+                        )
+
+                        filterOptions.forEachIndexed { index, option ->
+                            val label = option.label
+                            val icon = option.icon
+                            val activeBg = option.activeBg
+                            val activeContent = option.activeContent
+                            val isSelected = selectedTxFilter == index
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isSelected) activeBg else sakuColors.surface)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) activeBg else activeBg.copy(alpha = 0.5f),
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable { selectedTxFilter = index }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        tint = if (isSelected) activeContent else activeBg,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) activeContent else sakuColors.chipInactiveText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+            }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            grouped.forEach { (dateHeader, txsInDate) ->
-                                Column {
-                                    // Date Header Badge
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(sakuColors.trackBg)
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = dateHeader,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = sakuColors.textSecondary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
+            // Grouped Transactions Container
+            item {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+                            .padding(16.dp)
+                    ) {
+                        if (filteredTransactions.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isEn) "No transactions found in this period" else "Belum ada transaksi di periode ini",
+                                    fontSize = 13.sp,
+                                    color = sakuColors.textSecondary
+                                )
+                            }
+                        } else {
+                            // Group by date text (e.g. "22 Nov 2026", "20 Nov 2026", etc.)
+                            val grouped = filteredTransactions.groupBy { tx ->
+                                tx.dateText.substringBefore(",")
+                            }
 
-                                    // Items for this date
-                                    txsInDate.forEachIndexed { idx, tx ->
-                                        Row(
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                grouped.forEach { (dateHeader, txsInDate) ->
+                                    Column {
+                                        // Date Header Badge
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { onTransactionClick(tx.toDetail()) }
-                                                .padding(vertical = 8.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(sakuColors.trackBg)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
                                         ) {
+                                            Text(
+                                                text = dateHeader,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = sakuColors.textSecondary
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+
+                                        // Items for this date
+                                        txsInDate.forEachIndexed { idx, tx ->
                                             Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.weight(1f)
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .clickable { onTransactionClick(tx.toDetail()) }
+                                                    .padding(vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                val (bgColor, iconColor) = when (tx.categoryType) {
-                                                    CategoryType.FOOD -> Pair(SakuAmberBg, SakuAmber)
-                                                    CategoryType.TRANSPORT -> Pair(SakuBlueBg, SakuBlue)
-                                                    CategoryType.INCOME -> Pair(SakuMint, SakuEmerald)
-                                                    else -> Pair(sakuColors.trackBg, sakuColors.primary)
-                                                }
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(38.dp)
-                                                        .background(bgColor, RoundedCornerShape(10.dp)),
-                                                    contentAlignment = Alignment.Center
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f)
                                                 ) {
-                                                    Icon(
-                                                        painter = painterResource(id = SakuIcons.forCategoryType(tx.categoryType)),
-                                                        contentDescription = null,
-                                                        tint = iconColor,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column {
-                                                    Text(
-                                                        text = strings.localizeTransactionTitle(tx.title),
-                                                        fontSize = 14.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = sakuColors.title
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        // Pocket Tag chip
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .clip(RoundedCornerShape(4.dp))
-                                                                .background(sakuColors.trackBg)
-                                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = tx.pocketName,
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.Medium,
-                                                                color = sakuColors.textSecondary
-                                                            )
-                                                        }
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        val timePart = tx.dateText.substringAfter(",", "").trim()
-                                                        if (timePart.isNotBlank()) {
-                                                            Text(
-                                                                text = timePart,
-                                                                fontSize = 11.sp,
-                                                                color = sakuColors.textSecondary
-                                                            )
+                                                    val (bgColor, iconColor) = when (tx.categoryType) {
+                                                        CategoryType.FOOD -> Pair(SakuAmberBg, SakuAmber)
+                                                        CategoryType.TRANSPORT -> Pair(SakuBlueBg, SakuBlue)
+                                                        CategoryType.INCOME -> Pair(SakuMint, SakuEmerald)
+                                                        else -> Pair(sakuColors.trackBg, sakuColors.primary)
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(38.dp)
+                                                            .background(bgColor, RoundedCornerShape(10.dp)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(id = SakuIcons.forCategoryType(tx.categoryType)),
+                                                            contentDescription = null,
+                                                            tint = iconColor,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    Column {
+                                                        Text(
+                                                            text = strings.localizeTransactionTitle(tx.title),
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = sakuColors.title,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Spacer(modifier = Modifier.height(2.dp))
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            // Pocket Tag chip
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(4.dp))
+                                                                    .background(sakuColors.trackBg)
+                                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = tx.pocketName,
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Medium,
+                                                                    color = sakuColors.textSecondary,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                            val timePart = tx.dateText.substringAfter(",", "").trim()
+                                                            if (timePart.isNotBlank()) {
+                                                                Text(
+                                                                    text = timePart,
+                                                                    fontSize = 11.sp,
+                                                                    color = sakuColors.textSecondary,
+                                                                    maxLines = 1,
+                                                                    softWrap = false
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
+
+                                                Spacer(modifier = Modifier.width(10.dp))
+
+                                                Text(
+                                                    text = if (tx.isExpense) "-${formatRupiah(Math.abs(tx.amount))}" else "+${formatRupiah(tx.amount)}",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (tx.isExpense) SakuExpenseRed else SakuIncomeGreen,
+                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
                                             }
 
-                                            Text(
-                                                text = if (tx.isExpense) "-${formatRupiah(Math.abs(tx.amount))}" else "+${formatRupiah(tx.amount)}",
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (tx.isExpense) SakuExpenseRed else SakuIncomeGreen
-                                            )
-                                        }
-
-                                        if (idx < txsInDate.lastIndex) {
-                                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.border))
+                                            if (idx < txsInDate.lastIndex) {
+                                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.border))
+                                            }
                                         }
                                     }
                                 }
@@ -949,6 +785,291 @@ data class CategoryBreakdownData(
     val percent: Int,
     val color: Color
 )
+
+@Composable
+private fun TotalExpenseTrendCard(
+    periodTab: Int,
+    totalExpense: Long,
+    allTransactions: List<TransactionItem>,
+    isEn: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+            .padding(18.dp)
+    ) {
+        Column {
+            Text(
+                text = when (periodTab) {
+                    0 -> if (isEn) "Total Weekly Expenses" else "Total Pengeluaran Minggu Ini"
+                    2 -> if (isEn) "Total Yearly Expenses" else "Total Pengeluaran Tahun Ini"
+                    else -> if (isEn) "Total Monthly Expenses" else "Total Pengeluaran Bulan Ini"
+                },
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = sakuColors.textSecondary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            AutoFitSingleLineText(
+                text = formatRupiah(totalExpense),
+                color = sakuColors.title,
+                maxFontSize = 26.sp,
+                minFontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            ExpenseCoordinateBarChart(
+                periodTab = periodTab,
+                allTransactions = allTransactions,
+                currentExpense = totalExpense,
+                isEn = isEn,
+                primaryColor = sakuColors.primary,
+                trackColor = sakuColors.trackBg,
+                borderColor = sakuColors.border,
+                titleColor = sakuColors.title,
+                textSecondary = sakuColors.textSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun CategoryBreakdownCard(
+    title: String,
+    categories: List<CategoryBreakdownData>,
+    totalExpense: Long,
+    isEn: Boolean,
+    sortCategoriesDesc: Boolean,
+    selectedCategoryName: String?,
+    onToggleSort: () -> Unit,
+    onSelectCategory: (String?) -> Unit,
+    onViewDetail: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    val selectedCategory = categories.firstOrNull { it.name == selectedCategoryName }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+            .padding(18.dp)
+    ) {
+        ConstraintLayout(modifier = Modifier.fillMaxWidth()) {
+            val (catTitleRef, sortBtnRef, donutChartRef, breakdownRef, detailInfoRef, viewDetailBtnRef) = createRefs()
+            val headerBarrier = createBottomBarrier(catTitleRef, sortBtnRef)
+            val chartBarrier = createBottomBarrier(donutChartRef, breakdownRef)
+
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = sakuColors.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.constrainAs(catTitleRef) {
+                    top.linkTo(parent.top)
+                    start.linkTo(parent.start)
+                    end.linkTo(sortBtnRef.start, margin = 8.dp)
+                    width = Dimension.fillToConstraints
+                }
+            )
+
+            Row(
+                modifier = Modifier
+                    .constrainAs(sortBtnRef) {
+                        top.linkTo(catTitleRef.top)
+                        bottom.linkTo(catTitleRef.bottom)
+                        end.linkTo(parent.end)
+                        width = Dimension.preferredWrapContent
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleSort)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SwapVert,
+                    contentDescription = "Urutkan",
+                    tint = sakuColors.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = if (sortCategoriesDesc) "Terbesar" else "Terkecil",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.primary
+                )
+            }
+
+            SegmentedDonutChart(
+                categories = categories,
+                totalExpense = totalExpense,
+                trackColor = sakuColors.trackBg,
+                titleColor = sakuColors.title,
+                textSecondary = sakuColors.textSecondary,
+                selectedCategoryName = selectedCategoryName,
+                onCategorySelected = onSelectCategory,
+                modifier = Modifier
+                    .size(96.dp)
+                    .constrainAs(donutChartRef) {
+                        top.linkTo(headerBarrier, margin = 14.dp)
+                        start.linkTo(parent.start)
+                        bottom.linkTo(chartBarrier)
+                        verticalBias = 0.5f
+                    }
+            )
+
+            Column(
+                modifier = Modifier.constrainAs(breakdownRef) {
+                    top.linkTo(headerBarrier, margin = 14.dp)
+                    start.linkTo(donutChartRef.end, margin = 16.dp)
+                    end.linkTo(parent.end)
+                    width = Dimension.fillToConstraints
+                },
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                categories.forEach { cat ->
+                    val isSelectedCat = selectedCategoryName == cat.name
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (isSelectedCat) cat.color.copy(alpha = 0.1f) else Color.Transparent
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(if (cat.amount > 0) cat.color else sakuColors.border, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = cat.name,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelectedCat) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelectedCat) cat.color else sakuColors.textDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            if (selectedCategory != null) {
+                Row(
+                    modifier = Modifier
+                        .constrainAs(detailInfoRef) {
+                            top.linkTo(chartBarrier, margin = 12.dp)
+                            start.linkTo(parent.start)
+                            end.linkTo(parent.end)
+                            width = Dimension.fillToConstraints
+                        }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(selectedCategory.color.copy(alpha = 0.12f))
+                        .border(1.dp, selectedCategory.color.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(selectedCategory.color, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = selectedCategory.name,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = sakuColors.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${selectedCategory.percent}%",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = selectedCategory.color,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = formatRupiah(selectedCategory.amount),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = if (isEn) "Tap the pie chart to see percentage & amount" else "Ketuk pie chart untuk melihat persentase & nominal",
+                    fontSize = 11.sp,
+                    color = sakuColors.textSecondary,
+                    modifier = Modifier.constrainAs(detailInfoRef) {
+                        top.linkTo(chartBarrier, margin = 10.dp)
+                        start.linkTo(parent.start)
+                        end.linkTo(parent.end)
+                        width = Dimension.fillToConstraints
+                    }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .constrainAs(viewDetailBtnRef) {
+                        top.linkTo(detailInfoRef.bottom, margin = 12.dp)
+                        start.linkTo(parent.start)
+                        end.linkTo(parent.end)
+                        bottom.linkTo(parent.bottom)
+                        width = Dimension.fillToConstraints
+                    }
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(sakuColors.trackBg)
+                    .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                    .clickable(onClick = onViewDetail)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isEn) "View Details" else "Lihat Detail",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.primary
+                )
+            }
+        }
+    }
+}
 
 /**
  * Coordinate Bar Chart with Sumbu X (Baseline) & Sumbu Y (Guidelines & Values)
@@ -1072,32 +1193,59 @@ fun ExpenseCoordinateBarChart(
             )
         }
 
+        val chartHeight = 148.dp
+        val barMaxHeight = chartHeight - 38.dp
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(136.dp)
+                .height(chartHeight)
         ) {
             // Sumbu Y: Labels on the Left
             Column(
                 modifier = Modifier
-                    .width(52.dp)
+                    .width(56.dp)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End
             ) {
-                Text(formatShortRupiah(maxAmount), fontSize = 10.sp, color = textSecondary)
-                Text(formatShortRupiah(midAmount), fontSize = 10.sp, color = textSecondary)
-                Text("Rp 0", fontSize = 10.sp, color = textSecondary)
+                Text(
+                    text = formatShortRupiah(maxAmount),
+                    fontSize = 10.sp,
+                    color = textSecondary,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = formatShortRupiah(midAmount),
+                    fontSize = 10.sp,
+                    color = textSecondary,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "Rp 0",
+                    fontSize = 10.sp,
+                    color = textSecondary,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Chart Canvas + Columns Area
-            Box(
+            // Chart Canvas + Adaptive Columns Area
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
             ) {
+                val slotWidth = maxWidth / barsData.size.coerceAtLeast(1)
+                val barWidth = (slotWidth * 0.44f).coerceIn(14.dp, 32.dp)
+
                 // Dashed horizontal gridlines across the chart
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
@@ -1142,7 +1290,7 @@ fun ExpenseCoordinateBarChart(
                     barsData.forEachIndexed { index, (_, _, amount) ->
                         val isSelected = selectedBarIndex == index
                         val barHeightFactor = (amount.toFloat() / maxAmount.toFloat()).coerceIn(0.05f, 1f)
-                        val barHeightDp = (barHeightFactor * 95).dp
+                        val barHeightDp = barMaxHeight * barHeightFactor
 
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1161,7 +1309,9 @@ fun ExpenseCoordinateBarChart(
                                 fontSize = 9.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) primaryColor else textSecondary,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
+                                softWrap = false,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(3.dp))
@@ -1169,7 +1319,7 @@ fun ExpenseCoordinateBarChart(
                             // Pillar Bar (neutral outline/track when unselected, green when tapped)
                             Box(
                                 modifier = Modifier
-                                    .width(22.dp)
+                                    .width(barWidth)
                                     .height(barHeightDp)
                                     .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
                                     .background(if (isSelected) primaryColor else trackColor)
@@ -1195,7 +1345,7 @@ fun ExpenseCoordinateBarChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 64.dp, end = 4.dp, top = 6.dp)
+                .padding(start = 68.dp, end = 4.dp, top = 6.dp)
         ) {
             barsData.forEachIndexed { index, (label, _, _) ->
                 val isSelected = selectedBarIndex == index
@@ -1375,12 +1525,18 @@ fun CategoryDetailSheet(
 ) {
     var sheetSelectedCategory by remember { mutableStateOf<String?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         Text(
             text = title,
             fontSize = 18.sp,
@@ -1491,6 +1647,7 @@ fun CategoryDetailSheet(
 
         Spacer(modifier = Modifier.height(12.dp))
     }
+    }
 }
 
 /**
@@ -1513,12 +1670,18 @@ fun MonthYearPickerSheet(
 
     val months = if (isEn) monthShortNamesEn else monthShortNamesId
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         Text(
             text = if (isEn) "Select Report Period" else "Pilih Periode Laporan",
             fontSize = 18.sp,
@@ -1574,6 +1737,7 @@ fun MonthYearPickerSheet(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isSelected) primaryColor else trackColor)
                                 .border(
@@ -1635,6 +1799,7 @@ fun MonthYearPickerSheet(
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+    }
 }
 
 /**
@@ -1667,6 +1832,28 @@ fun ReportsBottomBar(
 @Preview(name = "Reports Screen", showBackground = true, device = Devices.PIXEL_7)
 @Composable
 fun ReportsScreenPreview() {
+    SAKUTheme {
+        ReportsScreen()
+    }
+}
+
+@Preview(name = "Reports Screen - Tablet", showBackground = true, device = Devices.PIXEL_TABLET)
+@Composable
+fun ReportsScreenTabletPreview() {
+    SAKUTheme {
+        ReportsScreen()
+    }
+}
+
+@Preview(
+    name = "Reports Screen - Small Phone",
+    showBackground = true,
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.3f
+)
+@Composable
+fun ReportsScreenSmallPhonePreview() {
     SAKUTheme {
         ReportsScreen()
     }

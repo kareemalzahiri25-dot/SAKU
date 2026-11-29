@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -155,15 +158,22 @@ private fun BiometricLockScreen(
 ) {
   val sakuColors = LocalSakuColors.current
 
-  Column(
+  Box(
     modifier = Modifier
       .fillMaxSize()
       .background(sakuColors.background)
-      .systemBarsPadding()
-      .padding(horizontal = 28.dp),
-    verticalArrangement = Arrangement.Center,
-    horizontalAlignment = Alignment.CenterHorizontally
+      .systemBarsPadding(),
+    contentAlignment = Alignment.Center
   ) {
+    Column(
+      modifier = Modifier
+        .widthIn(max = 480.dp)
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 28.dp, vertical = 24.dp),
+      verticalArrangement = Arrangement.Center,
+      horizontalAlignment = Alignment.CenterHorizontally
+    ) {
     Box(
       modifier = Modifier
         .size(84.dp)
@@ -233,5 +243,6 @@ private fun BiometricLockScreen(
         fontWeight = FontWeight.Bold
       )
     }
+  }
   }
 }

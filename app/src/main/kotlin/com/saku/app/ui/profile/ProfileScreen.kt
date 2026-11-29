@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,10 @@ import com.saku.app.data.preference.AppPreferences
 import com.saku.app.data.preference.ThemeMode
 import com.saku.app.security.BiometricAvailability
 import com.saku.app.security.BiometricHelper
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveMainScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
+import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.SakuBottomNavigation
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuDarkGreen
@@ -118,147 +124,217 @@ fun ProfileScreen(
     var themeMenuExpanded by remember { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background,
+    SakuAdaptiveMainScaffold(
+        selectedTab = 3,
+        onTabSelected = { tab ->
+            when (tab) {
+                0 -> onNavigateToHome()
+                1 -> onNavigateToPockets()
+                2 -> onNavigateToReports()
+                3 -> { /* already here */ }
+            }
+        },
+        onFabClick = onNavigateToAdd,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            ProfileBottomBar(
-                onTabSelected = { tab ->
-                    when (tab) {
-                        0 -> onNavigateToHome()
-                        1 -> onNavigateToPockets()
-                        2 -> onNavigateToReports()
-                        3 -> { /* already here */ }
-                    }
-                },
-                onFabClick = onNavigateToAdd
-            )
-        }
-    ) { innerPadding ->
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = 680.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Screen Title
             item {
-                Text(
-                    text = strings.title,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = sakuColors.title,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Text(
+                        text = strings.title,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = sakuColors.title,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
 
             // 2. User Overview Card (Frame 1311)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(20.dp)
-                ) {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            // Avatar with camera badge
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clickable { onNavigateToEditProfile() }
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+                            .padding(20.dp)
+                    ) {
+                        Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
+                                // Avatar with camera badge
                                 Box(
                                     modifier = Modifier
                                         .size(54.dp)
-                                        .clip(CircleShape)
-                                        .background(if (sakuColors.isDark) SakuEmerald else SakuDarkGreen),
-                                    contentAlignment = Alignment.Center
+                                        .clickable { onNavigateToEditProfile() }
                                 ) {
-                                    if (avatarBitmap != null) {
-                                        Image(
-                                            bitmap = avatarBitmap,
-                                            contentDescription = "Foto Profil",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Text(
-                                            text = userInitials,
-                                            fontSize = 19.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(CircleShape)
+                                            .background(if (sakuColors.isDark) SakuEmerald else SakuDarkGreen),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (avatarBitmap != null) {
+                                            Image(
+                                                bitmap = avatarBitmap,
+                                                contentDescription = "Foto Profil",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = userInitials,
+                                                fontSize = 19.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .align(Alignment.BottomEnd)
+                                            .background(sakuColors.surface, CircleShape)
+                                            .border(1.dp, sakuColors.border, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = SakuIcons.Camera),
+                                            contentDescription = null,
+                                            tint = sakuColors.title,
+                                            modifier = Modifier.size(11.dp)
                                         )
                                     }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .align(Alignment.BottomEnd)
-                                        .background(sakuColors.surface, CircleShape)
-                                        .border(1.dp, sakuColors.border, CircleShape),
-                                    contentAlignment = Alignment.Center
+
+                                Spacer(modifier = Modifier.width(16.dp))
+
+                                Column(
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(
-                                        painter = painterResource(id = SakuIcons.Camera),
-                                        contentDescription = null,
-                                        tint = sakuColors.title,
-                                        modifier = Modifier.size(11.dp)
+                                    Text(
+                                        text = userName,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sakuColors.textDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = userEmail,
+                                        fontSize = 12.sp,
+                                        color = sakuColors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.width(16.dp))
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            Column(verticalArrangement = Arrangement.Center) {
-                                Text(
-                                    text = userName,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = userEmail,
-                                    fontSize = 12.sp,
-                                    color = sakuColors.textSecondary
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // 3-Column Metrics Strip
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                Text(com.saku.app.ui.main.formatRupiah(dashboardData.totalBalance), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = sakuColors.textDark)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(strings.totalBalance, fontSize = 11.sp, color = sakuColors.textSecondary)
-                            }
-                            Box(modifier = Modifier.width(1.dp).height(28.dp).background(sakuColors.divider))
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                Text(com.saku.app.ui.main.formatRupiah(dashboardData.totalIncome), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = SakuEmeraldLight)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(strings.income, fontSize = 11.sp, color = sakuColors.textSecondary)
-                            }
-                            Box(modifier = Modifier.width(1.dp).height(28.dp).background(sakuColors.divider))
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                Text(com.saku.app.ui.main.formatRupiah(dashboardData.totalExpense), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = sakuColors.textDark)
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(strings.expense, fontSize = 11.sp, color = sakuColors.textSecondary)
+                            // 3-Column Metrics Strip with auto-fitting numbers for narrow phones / large fonts
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp)
+                                ) {
+                                    AutoFitSingleLineText(
+                                        text = com.saku.app.ui.main.formatRupiah(dashboardData.totalBalance),
+                                        color = sakuColors.textDark,
+                                        maxFontSize = 15.sp,
+                                        minFontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = strings.totalBalance,
+                                        fontSize = 11.sp,
+                                        color = sakuColors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                Box(modifier = Modifier.width(1.dp).height(28.dp).background(sakuColors.divider))
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp)
+                                ) {
+                                    AutoFitSingleLineText(
+                                        text = com.saku.app.ui.main.formatRupiah(dashboardData.totalIncome),
+                                        color = SakuEmeraldLight,
+                                        maxFontSize = 15.sp,
+                                        minFontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = strings.income,
+                                        fontSize = 11.sp,
+                                        color = sakuColors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                Box(modifier = Modifier.width(1.dp).height(28.dp).background(sakuColors.divider))
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 4.dp)
+                                ) {
+                                    AutoFitSingleLineText(
+                                        text = com.saku.app.ui.main.formatRupiah(dashboardData.totalExpense),
+                                        color = sakuColors.textDark,
+                                        maxFontSize = 15.sp,
+                                        minFontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = strings.expense,
+                                        fontSize = 11.sp,
+                                        color = sakuColors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
                         }
                     }
@@ -267,25 +343,28 @@ fun ProfileScreen(
 
             // 3. Section Title
             item {
-                Text(
-                    text = strings.sectionAppSettings,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textSecondary,
-                    letterSpacing = 0.5.sp
-                )
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Text(
+                        text = strings.sectionAppSettings,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sakuColors.textSecondary,
+                        letterSpacing = 0.5.sp
+                    )
+                }
             }
 
             // 4. Settings List Container
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(18.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(18.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(18.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(18.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
                     Column {
                         // 1. Biometrik
                         Row(
@@ -427,17 +506,24 @@ fun ProfileScreen(
                             Box {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(sakuColors.pillBg)
-                                        .clickable { themeMenuExpanded = true }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { themeMenuExpanded = true },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = "${themeMode.getDisplayName(appLanguage)} ▾",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = sakuColors.pillText
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(sakuColors.pillBg)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${themeMode.getDisplayName(appLanguage)} ▾",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = sakuColors.pillText
+                                        )
+                                    }
                                 }
 
                                 DropdownMenu(
@@ -499,17 +585,24 @@ fun ProfileScreen(
                             Box {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(sakuColors.pillBg)
-                                        .clickable { languageMenuExpanded = true }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { languageMenuExpanded = true },
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = "${appLanguage.displayName} ▾",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = sakuColors.pillText
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(sakuColors.pillBg)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${appLanguage.displayName} ▾",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = sakuColors.pillText
+                                        )
+                                    }
                                 }
 
                                 DropdownMenu(
@@ -581,51 +674,54 @@ fun ProfileScreen(
                         }
                     }
                 }
+                }
             }
 
             // 5. Button: Keluar dari Akun (Frame 1311)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(sakuColors.logoutBg)
-                        .border(1.dp, sakuColors.logoutBorder, RoundedCornerShape(16.dp))
-                        .clickable {
-                            scope.launch {
-                                appPreferences.setLoggedIn(false)
-                                onLogout()
-                            }
-                        },
-                        contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        // Icon Out Box (24x24dp, rounded 6dp)
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(sakuColors.logoutIconBg),
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(sakuColors.logoutBg)
+                            .border(1.dp, sakuColors.logoutBorder, RoundedCornerShape(16.dp))
+                            .clickable {
+                                scope.launch {
+                                    appPreferences.setLoggedIn(false)
+                                    onLogout()
+                                }
+                            },
                             contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Logout),
-                                contentDescription = null,
-                                tint = sakuColors.logoutText,
-                                modifier = Modifier.size(15.dp)
+                            // Icon Out Box (24x24dp, rounded 6dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(sakuColors.logoutIconBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = SakuIcons.Logout),
+                                    contentDescription = null,
+                                    tint = sakuColors.logoutText,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.logoutButton,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = sakuColors.logoutText
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.logoutButton,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = sakuColors.logoutText
-                        )
                     }
                 }
             }

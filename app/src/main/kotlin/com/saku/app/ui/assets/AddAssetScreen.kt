@@ -6,12 +6,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +30,6 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +44,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,10 @@ import com.saku.app.data.AssetClass
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveFormScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
+import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuEmerald
@@ -79,132 +87,162 @@ fun AddAssetScreen(
         if (isEn) "8-12% (Equity)" else "8-12% (Saham)"
     )
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background
-    ) { innerPadding ->
+    SakuAdaptiveFormScaffold(
+        includeImePadding = true,
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = 600.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Top Header Row: Back + Title + Batal
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
-                            .background(sakuColors.surface, CircleShape)
-                            .border(1.dp, sakuColors.border, CircleShape)
-                            .clickable(onClick = onNavigateBack),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(id = SakuIcons.Back),
-                            contentDescription = strings.back,
-                            tint = sakuColors.title,
-                            modifier = Modifier.size(18.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
+                                .clip(CircleShape)
+                                .background(sakuColors.surface)
+                                .border(1.dp, sakuColors.border, CircleShape)
+                                .clickable(onClick = onNavigateBack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.Back),
+                                contentDescription = strings.back,
+                                tint = sakuColors.title,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Text(
+                            text = strings.addAssetTitle,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
                         )
+
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onNavigateBack)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.cancel,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = sakuColors.textSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
-
-                    Text(
-                        text = strings.addAssetTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title
-                    )
-
-                    Text(
-                        text = strings.cancel,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = sakuColors.textSecondary,
-                        modifier = Modifier
-                            .clickable(onClick = onNavigateBack)
-                            .padding(4.dp)
-                    )
                 }
             }
 
             // 2. Card Hero Saldo (Frame 1888)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(18.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = if (isEn) "Current Asset Balance / Valuation" else "Nilai Saldo / Valuasi Aset Saat Ini",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = sakuColors.textSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+                            .padding(18.dp)
+                    ) {
+                        Column {
                             Text(
-                                text = formatRupiah(assetAmount),
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = sakuColors.textDark
+                                text = if (isEn) "Current Asset Balance / Valuation" else "Nilai Saldo / Valuasi Aset Saat Ini",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = sakuColors.textSecondary
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            // Blinking cursor
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .height(26.dp)
-                                    .background(SakuEmerald, RoundedCornerShape(1.dp))
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // Quick Chips: +500rb, +1 Juta, +5 Juta, +10 Jt
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val chips = listOf(
-                                Pair(if (isEn) "+500k" else "+500rb", 500000L),
-                                Pair(if (isEn) "+1M" else "+1 Juta", 1000000L),
-                                Pair(if (isEn) "+5M" else "+5 Juta", 5000000L),
-                                Pair(if (isEn) "+10M" else "+10 Jt", 10000000L)
-                            )
-                            chips.forEach { (label, value) ->
-                                val isSelected = value == 5000000L
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                AutoFitSingleLineText(
+                                    text = formatRupiah(assetAmount),
+                                    color = sakuColors.textDark,
+                                    maxFontSize = 28.sp,
+                                    minFontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                // Blinking cursor
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) sakuColors.pillBg else sakuColors.surfaceVariant)
-                                        .border(
-                                            width = if (isSelected) 1.dp else 0.dp,
-                                            color = if (isSelected) SakuEmerald else Color.Transparent,
-                                            shape = RoundedCornerShape(10.dp)
+                                        .width(2.dp)
+                                        .height(26.dp)
+                                        .background(SakuEmerald, RoundedCornerShape(1.dp))
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Quick Chips: +500rb, +1 Juta, +5 Juta, +10 Jt
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val chips = listOf(
+                                    Pair(if (isEn) "+500k" else "+500rb", 500000L),
+                                    Pair(if (isEn) "+1M" else "+1 Juta", 1000000L),
+                                    Pair(if (isEn) "+5M" else "+5 Juta", 5000000L),
+                                    Pair(if (isEn) "+10M" else "+10 Jt", 10000000L)
+                                )
+                                chips.forEach { (label, value) ->
+                                    val isSelected = value == 5000000L
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isSelected) sakuColors.pillBg else sakuColors.surfaceVariant)
+                                            .border(
+                                                width = if (isSelected) 1.dp else 0.dp,
+                                                color = if (isSelected) SakuEmerald else Color.Transparent,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable { assetAmount += value }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isSelected) sakuColors.pillText else sakuColors.textDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        .clickable { assetAmount += value }
-                                        .padding(vertical = 8.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected) sakuColors.pillText else sakuColors.textDark
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -214,14 +252,15 @@ fun AddAssetScreen(
 
             // 3. Card Form Details
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(18.dp)
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+                            .padding(18.dp)
+                    ) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         // A. Nama Portofolio Aset
                         Column {
@@ -333,15 +372,17 @@ fun AddAssetScreen(
                                 color = sakuColors.textDark
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Row(
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 yieldChips.forEachIndexed { index, label ->
                                     val isSelected = selectedYieldIndex == index
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
                                             .clip(RoundedCornerShape(15.dp))
                                             .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
                                             .border(
@@ -350,14 +391,16 @@ fun AddAssetScreen(
                                                 RoundedCornerShape(15.dp)
                                             )
                                             .clickable { selectedYieldIndex = index }
-                                            .padding(vertical = 8.dp),
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = label,
                                             fontSize = 11.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) (if (sakuColors.isDark) Color(0xFF0F241C) else Color.White) else sakuColors.textSecondary
+                                            color = if (isSelected) (if (sakuColors.isDark) Color(0xFF0F241C) else Color.White) else sakuColors.textSecondary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -411,12 +454,14 @@ fun AddAssetScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
             // 4. CTA Buttons
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Primary Submit Button
                     Box(
                         modifier = Modifier
@@ -463,6 +508,7 @@ fun AddAssetScreen(
                             color = sakuColors.textSecondary
                         )
                     }
+                    }
                 }
             }
 
@@ -484,6 +530,7 @@ fun AssetClassCard(
     val sakuColors = LocalSakuColors.current
     Row(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (isSelected) sakuColors.pillBg else sakuColors.surfaceVariant)
             .border(
@@ -506,7 +553,9 @@ fun AssetClassCard(
             text = label,
             fontSize = 12.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) sakuColors.title else sakuColors.textSecondary
+            color = if (isSelected) sakuColors.title else sakuColors.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

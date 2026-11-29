@@ -81,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,6 +100,10 @@ import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.localization.localizeTransactionTitle
 import com.saku.app.data.preference.AppPreferences
 import com.saku.app.data.toDetail
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveInfo
+import com.saku.app.ui.common.SakuAdaptiveMainScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuAmber
 import com.saku.app.ui.theme.SakuAmberBg
@@ -166,27 +171,25 @@ internal fun DashboardContent(
     var selectedTab by remember { mutableStateOf(0) }
     var showBrandDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background,
-        bottomBar = {
-            SakuBottomNavigation(
-                selectedTab = selectedTab,
-                onTabSelected = { tab ->
-                    selectedTab = tab
-                    when (tab) {
-                        0 -> { /* home */ }
-                        1 -> onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
-                        2 -> onItemClick(com.saku.app.Reports)
-                        3 -> onItemClick(com.saku.app.Profile)
-                    }
-                },
-                onFabClick = {
-                    onItemClick(com.saku.app.AddTransaction(initialTab = 0))
-                }
-            )
-        }
-    ) { innerPadding ->
+    SakuAdaptiveMainScaffold(
+        selectedTab = selectedTab,
+        onTabSelected = { tab ->
+            selectedTab = tab
+            when (tab) {
+                0 -> { /* home */ }
+                1 -> onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
+                2 -> onItemClick(com.saku.app.Reports)
+                3 -> onItemClick(com.saku.app.Profile)
+            }
+        },
+        onFabClick = {
+            onItemClick(com.saku.app.AddTransaction(initialTab = 0))
+        },
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = if (adaptive.isExpanded) 1040.dp else 680.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -196,7 +199,7 @@ internal fun DashboardContent(
         ) {
             // 1. Header & Greeting with SAKU App Branding
             item {
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     DashboardHeader(
                         userName = data.userName,
                         onAvatarClick = { showBrandDialog = true }
@@ -204,64 +207,136 @@ internal fun DashboardContent(
                 }
             }
 
-            // 2. Hero Balance Card (Identik dengan Frame 133 FigCraft)
-            item {
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    HeroBalanceCard(
-                        totalBalance = data.totalBalance,
-                        totalIncome = data.totalIncome,
-                        totalExpense = data.totalExpense,
-                        isVisible = isBalanceVisible,
-                        onToggleVisibility = { isBalanceVisible = !isBalanceVisible }
-                    )
-                }
-            }
+            if (adaptive.isExpanded) {
+                // Expanded tablets/desktops pair balance + actions alongside recent transactions
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)
+                            ) {
+                                HeroBalanceCard(
+                                    totalBalance = data.totalBalance,
+                                    totalIncome = data.totalIncome,
+                                    totalExpense = data.totalExpense,
+                                    isVisible = isBalanceVisible,
+                                    onToggleVisibility = { isBalanceVisible = !isBalanceVisible }
+                                )
+                                QuickActionsRow(
+                                    onScanClick = {
+                                        onItemClick(com.saku.app.AddTransaction(initialTab = 0))
+                                    },
+                                    onAsetClick = {
+                                        onItemClick(com.saku.app.PocketsAndAssets(initialTab = 1))
+                                    },
+                                    onKantongClick = {
+                                        onItemClick(com.saku.app.CreatePocket)
+                                    },
+                                    onExcelClick = {
+                                        onItemClick(com.saku.app.Reports)
+                                    }
+                                )
+                            }
 
-            // 3. Quick Actions Row (Scan Struk, Aset Saya, Buat Kantong, Rekap Excel)
-            item {
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    QuickActionsRow(
-                        onScanClick = {
-                            onItemClick(com.saku.app.AddTransaction(initialTab = 0))
-                        },
-                        onAsetClick = {
-                            onItemClick(com.saku.app.PocketsAndAssets(initialTab = 1))
-                        },
-                        onKantongClick = {
-                            onItemClick(com.saku.app.CreatePocket)
-                        },
-                        onExcelClick = {
-                            onItemClick(com.saku.app.Reports)
+                            Box(modifier = Modifier.weight(1f)) {
+                                RecentTransactionsSection(
+                                    transactions = data.recentTransactions,
+                                    onViewAllClick = {
+                                        onItemClick(com.saku.app.Reports)
+                                    },
+                                    onItemClick = { tx ->
+                                        onItemClick(tx.toDetail())
+                                    }
+                                )
+                            }
                         }
-                    )
-                }
-            }
-
-            // 4. Section Kantong Saya (Horizontal Pocket Carousel)
-            item {
-                PocketsSection(
-                    pockets = data.pockets,
-                    onManageClick = {
-                        onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
-                    },
-                    onCreatePocketClick = {
-                        onItemClick(com.saku.app.CreatePocket)
                     }
-                )
-            }
+                }
 
-            // 5. Section Riwayat Transaksi
-            item {
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    RecentTransactionsSection(
-                        transactions = data.recentTransactions,
-                        onViewAllClick = {
-                            onItemClick(com.saku.app.Reports)
-                        },
-                        onItemClick = { tx ->
-                            onItemClick(tx.toDetail())
-                        }
-                    )
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth) {
+                        PocketsSection(
+                            pockets = data.pockets,
+                            onManageClick = {
+                                onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
+                            },
+                            onCreatePocketClick = {
+                                onItemClick(com.saku.app.CreatePocket)
+                            },
+                            horizontalPadding = hPad,
+                            adaptive = adaptive
+                        )
+                    }
+                }
+            } else {
+                // 2. Hero Balance Card (Identik dengan Frame 133 FigCraft)
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        HeroBalanceCard(
+                            totalBalance = data.totalBalance,
+                            totalIncome = data.totalIncome,
+                            totalExpense = data.totalExpense,
+                            isVisible = isBalanceVisible,
+                            onToggleVisibility = { isBalanceVisible = !isBalanceVisible }
+                        )
+                    }
+                }
+
+                // 3. Quick Actions Row (Scan Struk, Aset Saya, Buat Kantong, Rekap Excel)
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        QuickActionsRow(
+                            onScanClick = {
+                                onItemClick(com.saku.app.AddTransaction(initialTab = 0))
+                            },
+                            onAsetClick = {
+                                onItemClick(com.saku.app.PocketsAndAssets(initialTab = 1))
+                            },
+                            onKantongClick = {
+                                onItemClick(com.saku.app.CreatePocket)
+                            },
+                            onExcelClick = {
+                                onItemClick(com.saku.app.Reports)
+                            }
+                        )
+                    }
+                }
+
+                // 4. Section Kantong Saya (Horizontal Pocket Carousel)
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth) {
+                        PocketsSection(
+                            pockets = data.pockets,
+                            onManageClick = {
+                                onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
+                            },
+                            onCreatePocketClick = {
+                                onItemClick(com.saku.app.CreatePocket)
+                            },
+                            horizontalPadding = hPad,
+                            adaptive = adaptive
+                        )
+                    }
+                }
+
+                // 5. Section Riwayat Transaksi
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        RecentTransactionsSection(
+                            transactions = data.recentTransactions,
+                            onViewAllClick = {
+                                onItemClick(com.saku.app.Reports)
+                            },
+                            onItemClick = { tx ->
+                                onItemClick(tx.toDetail())
+                            }
+                        )
+                    }
                 }
             }
 
@@ -442,44 +517,36 @@ fun HeroBalanceCard(
             )
             .background(SakuDarkGreen, RoundedCornerShape(24.dp))
             .border(1.dp, SakuDarkGreenBorder, RoundedCornerShape(24.dp))
-            .padding(20.dp)
     ) {
-        Column {
-            // Label & Visibility Toggle Row
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+        ) {
+            // Label Row (end padding reserves space for top-right visibility button)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 36.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(SakuEmerald, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.totalBalance,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFFEAF3EF)
-                    )
-                }
-
-                IconButton(
-                    onClick = onToggleVisibility,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = if (isVisible) SakuIcons.Eye else SakuIcons.EyeOff),
-                        contentDescription = "Toggle saldo visibility",
-                        tint = Color(0xFFEAF3EF),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(SakuEmerald, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = strings.totalBalance,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFEAF3EF),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Main Balance Number (auto-fits on narrow screens or large balances)
             AutoFitSingleLineText(
@@ -519,6 +586,22 @@ fun HeroBalanceCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+
+        // Top-right visibility toggle keeps a 44dp touch target without inflating the label row height
+        IconButton(
+            onClick = onToggleVisibility,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 7.dp, end = 8.dp)
+                .size(44.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = if (isVisible) SakuIcons.Eye else SakuIcons.EyeOff),
+                contentDescription = "Toggle saldo visibility",
+                tint = Color(0xFFEAF3EF),
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -586,6 +669,7 @@ internal fun AutoFitSingleLineText(
     minFontSize: TextUnit,
     fontWeight: FontWeight,
     letterSpacing: TextUnit = TextUnit.Unspecified,
+    textAlign: TextAlign = TextAlign.Start,
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -633,10 +717,12 @@ internal fun AutoFitSingleLineText(
             fontWeight = fontWeight,
             color = color,
             letterSpacing = letterSpacing,
+            textAlign = textAlign,
             style = TextStyle(fontFeatureSettings = "tnum"),
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (textAlign != TextAlign.Start) Modifier.fillMaxWidth() else Modifier
         )
     }
 }
@@ -724,7 +810,9 @@ fun QuickActionButton(
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = sakuColors.textDark,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            lineHeight = 15.sp,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -737,15 +825,25 @@ fun QuickActionButton(
 fun PocketsSection(
     pockets: List<PocketItem>,
     onManageClick: () -> Unit,
-    onCreatePocketClick: () -> Unit = onManageClick
+    onCreatePocketClick: () -> Unit = onManageClick,
+    horizontalPadding: Dp = 20.dp,
+    adaptive: SakuAdaptiveInfo? = null
 ) {
     val strings = LocalAppStrings.current
+    val cardWidth = when {
+        adaptive == null -> 176.dp
+        adaptive.isNarrowPhone -> 156.dp
+        adaptive.isMediumOrWider -> 196.dp
+        else -> 176.dp
+    }
+    val createCardWidth = (cardWidth * 0.82f).coerceIn(132.dp, 168.dp)
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Section Header Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -818,15 +916,22 @@ fun PocketsSection(
         // Edge-to-Edge Horizontal Pocket Cards Carousel
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp),
+            contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(pockets, key = { it.id }) { pocket ->
-                PocketCard(pocket = pocket, onClick = onManageClick)
+                PocketCard(
+                    pocket = pocket,
+                    onClick = onManageClick,
+                    cardWidth = cardWidth
+                )
             }
 
             item(key = "create_pocket_card") {
-                CreatePocketCarouselCard(onClick = onCreatePocketClick)
+                CreatePocketCarouselCard(
+                    onClick = onCreatePocketClick,
+                    cardWidth = createCardWidth
+                )
             }
         }
     }
@@ -836,7 +941,8 @@ fun PocketsSection(
 fun PocketCard(
     pocket: PocketItem,
     onClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 176.dp
 ) {
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
@@ -874,7 +980,7 @@ fun PocketCard(
 
     Box(
         modifier = modifier
-            .width(176.dp)
+            .width(cardWidth)
             .heightIn(min = 164.dp)
             .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
             .clip(RoundedCornerShape(20.dp))
@@ -935,14 +1041,13 @@ fun PocketCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
+                AutoFitSingleLineText(
                     text = formatRupiah(pocket.remaining),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
                     color = if (isOverbudget) progressColor else sakuColors.textDark,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxFontSize = 16.sp,
+                    minFontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 val captionText = if (isOverbudget) {
@@ -981,14 +1086,15 @@ fun PocketCard(
 @Composable
 private fun CreatePocketCarouselCard(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 144.dp
 ) {
     val strings = LocalAppStrings.current
     val borderColor = if (sakuColors.isDark) Color(0xFF2B624E) else Color(0xFFC9C4B4)
 
     Box(
         modifier = modifier
-            .width(144.dp)
+            .width(cardWidth)
             .heightIn(min = 164.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(sakuColors.surfaceVariant.copy(alpha = 0.75f))
@@ -1261,12 +1367,17 @@ fun TransactionRowItem(
             }
         }
 
+        Spacer(modifier = Modifier.width(10.dp))
+
         // Amount with sign and color coding
         Text(
             text = if (item.isExpense) "-${formatRupiah(Math.abs(item.amount))}" else "+${formatRupiah(item.amount)}",
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = if (item.isExpense) SakuExpenseRed else SakuIncomeGreen
+            color = if (item.isExpense) SakuExpenseRed else SakuIncomeGreen,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -1332,6 +1443,8 @@ fun SakuBottomNavigation(
                     )
 
                     // Slot 2: Center Slot for FAB + "Tambah" Label (Exact same weight & vertical alignment)
+                    val isAddSelected = selectedTab == 4
+                    val addActiveColor = if (sakuColors.isDark) SakuEmeraldLight else SakuDarkGreen
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1346,8 +1459,8 @@ fun SakuBottomNavigation(
                         Text(
                             text = strings.navAdd,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (sakuColors.isDark) SakuEmeraldLight else SakuDarkGreen,
+                            fontWeight = if (isAddSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = addActiveColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1382,22 +1495,34 @@ fun SakuBottomNavigation(
         }
 
         // Floating Action Button Center directly above the "Tambah" label
+        val isAddActive = selectedTab == 4
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 4.dp)
                 .size(48.dp)
-                .shadow(elevation = 6.dp, shape = CircleShape, spotColor = Color(0x35114232))
-                .background(if (sakuColors.isDark) SakuEmerald else SakuDarkGreen, CircleShape)
-                .border(3.5.dp, sakuColors.fabBorder, CircleShape)
+                .shadow(elevation = if (isAddActive) 8.dp else 6.dp, shape = CircleShape, spotColor = Color(0x35114232))
+                .background(
+                    when {
+                        isAddActive && !sakuColors.isDark -> SakuEmerald
+                        sakuColors.isDark -> SakuEmerald
+                        else -> SakuDarkGreen
+                    },
+                    CircleShape
+                )
+                .border(
+                    width = 3.5.dp,
+                    color = if (isAddActive && sakuColors.isDark) SakuEmeraldLight else sakuColors.fabBorder,
+                    shape = CircleShape
+                )
                 .clip(CircleShape)
                 .clickable(onClick = onFabClick),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = painterResource(id = SakuIcons.Add),
-                contentDescription = "Tambah Transaksi",
-                tint = Color.White,
+                contentDescription = strings.navAdd,
+                tint = if (sakuColors.isDark) Color(0xFF0F241C) else Color.White,
                 modifier = Modifier.size(24.dp)
             )
         }
@@ -1559,6 +1684,51 @@ fun SakuDashboardPreview() {
 @Composable
 fun SakuDashboardDarkPreview() {
     SAKUTheme(darkTheme = true) {
+        DashboardContent(
+            data = DashboardSummary()
+        )
+    }
+}
+
+@Preview(
+    name = "SAKU Dashboard - Small Phone & Large Font",
+    showBackground = true,
+    widthDp = 320,
+    heightDp = 640,
+    fontScale = 1.4f
+)
+@Composable
+fun SakuDashboardSmallFontPreview() {
+    SAKUTheme {
+        DashboardContent(
+            data = DashboardSummary()
+        )
+    }
+}
+
+@Preview(
+    name = "SAKU Dashboard - Landscape",
+    showBackground = true,
+    widthDp = 800,
+    heightDp = 412
+)
+@Composable
+fun SakuDashboardLandscapePreview() {
+    SAKUTheme {
+        DashboardContent(
+            data = DashboardSummary()
+        )
+    }
+}
+
+@Preview(
+    name = "SAKU Dashboard - Tablet Expanded",
+    showBackground = true,
+    device = Devices.PIXEL_TABLET
+)
+@Composable
+fun SakuDashboardTabletPreview() {
+    SAKUTheme {
         DashboardContent(
             data = DashboardSummary()
         )

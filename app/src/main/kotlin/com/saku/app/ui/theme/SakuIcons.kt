@@ -46,6 +46,8 @@ object SakuIcons {
     // 4. Pemindai Struk & AI Intelligence
     val ScanOcr = R.drawable.ic_saku_scan_ocr
     val Camera = R.drawable.ic_saku_scan_camera
+    val Gallery = R.drawable.ic_saku_gallery
+    val ArrowInflow = R.drawable.ic_saku_arrow_inflow
     val Flash = R.drawable.ic_saku_flash
     val AiGemini = R.drawable.ic_saku_ai_gemini
 

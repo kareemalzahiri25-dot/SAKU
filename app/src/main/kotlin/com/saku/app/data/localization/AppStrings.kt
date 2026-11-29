@@ -114,6 +114,7 @@ data class AppStrings(
     val assetSaveBtn: String,
 
     // Add Transaction Screen
+    val addTransactionTitle: String,
     val scanReceiptTab: String,
     val manualInputTab: String,
     val transactionAmountLabel: String,
@@ -337,6 +338,7 @@ val IndonesianStrings = AppStrings(
     assetSaveBtn = "Simpan Aset",
 
     // Add Transaction Screen
+    addTransactionTitle = "Tambah Transaksi",
     scanReceiptTab = "Pindai Struk",
     manualInputTab = "Input Manual",
     transactionAmountLabel = "Nominal Transaksi (Rp)",
@@ -560,6 +562,7 @@ val EnglishStrings = AppStrings(
     assetSaveBtn = "Save Asset",
 
     // Add Transaction Screen
+    addTransactionTitle = "Add Transaction",
     scanReceiptTab = "Scan Receipt",
     manualInputTab = "Manual Input",
     transactionAmountLabel = "Transaction Amount (Rp)",

@@ -72,7 +72,33 @@ fun MainNavigation() {
                 entry<AddTransaction> { key ->
                     AddTransactionScreen(
                         initialTab = key.initialTab,
-                        onNavigateBack = { backStack.removeLastOrNull() }
+                        onNavigateBack = {
+                            if (backStack.size > 1) {
+                                backStack.removeLastOrNull()
+                            } else {
+                                backStack.clear()
+                                backStack.add(Main)
+                            }
+                        },
+                        onNavigateToHome = {
+                            backStack.clear()
+                            backStack.add(Main)
+                        },
+                        onNavigateToPockets = {
+                            backStack.clear()
+                            backStack.add(PocketsAndAssets(initialTab = 0))
+                        },
+                        onNavigateToReports = {
+                            backStack.clear()
+                            backStack.add(Reports)
+                        },
+                        onNavigateToProfile = {
+                            backStack.clear()
+                            backStack.add(Profile)
+                        },
+                        onNavigateToEditApi = {
+                            backStack.add(EditProfileAndApi)
+                        }
                     )
                 }
 

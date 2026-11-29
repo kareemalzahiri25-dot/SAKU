@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 enum class ThemeMode(val code: String, val displayNameId: String, val displayNameEn: String) {
     SYSTEM("system", "Sistem", "System"),
@@ -42,7 +43,7 @@ class AppPreferences private constructor(context: Context) {
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     private val _appLanguage = MutableStateFlow(
-        AppLanguage.fromCode(prefs.getString(KEY_APP_LANGUAGE, AppLanguage.INDONESIAN.code))
+        resolveInitialLanguage(prefs.getString(KEY_APP_LANGUAGE, null))
     )
     val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
 
@@ -136,6 +137,25 @@ class AppPreferences private constructor(context: Context) {
 
         @Volatile
         private var INSTANCE: AppPreferences? = null
+
+        /**
+         * Resolves initial app language from saved preference or falls back to the device locale.
+         */
+        fun resolveInitialLanguage(
+            savedCode: String?,
+            deviceLanguageCode: String = Locale.getDefault().language
+        ): AppLanguage {
+            if (!savedCode.isNullOrBlank()) {
+                return AppLanguage.fromCode(savedCode)
+            }
+            return if (deviceLanguageCode.equals("id", ignoreCase = true) ||
+                deviceLanguageCode.equals("in", ignoreCase = true)
+            ) {
+                AppLanguage.INDONESIAN
+            } else {
+                AppLanguage.ENGLISH
+            }
+        }
 
         fun getInstance(context: Context): AppPreferences {
             return INSTANCE ?: synchronized(this) {

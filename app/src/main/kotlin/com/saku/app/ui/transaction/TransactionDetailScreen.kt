@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -40,6 +40,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,10 @@ import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.localization.localizeTransactionTitle
+import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.SakuAdaptiveFormScaffold
+import com.saku.app.ui.common.adaptiveHorizontalPadding
+import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuAmber
@@ -75,58 +81,70 @@ fun TransactionDetailScreen(
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = sakuColors.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
+    SakuAdaptiveFormScaffold(
+        includeImePadding = false,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        modifier = modifier
+    ) { innerPadding, adaptive ->
+        val hPad = adaptiveHorizontalPadding(adaptive)
+        val maxContentWidth = 600.dp
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // 1. Top Bar: Back + Title + Share
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
-                            .background(sakuColors.surface, CircleShape)
-                            .border(1.dp, sakuColors.border, CircleShape)
-                            .clickable(onClick = onNavigateBack),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            painter = painterResource(id = SakuIcons.Back),
-                            contentDescription = strings.back,
-                            tint = sakuColors.title,
-                            modifier = Modifier.size(18.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
+                                .clip(CircleShape)
+                                .background(sakuColors.surface)
+                                .border(1.dp, sakuColors.border, CircleShape)
+                                .clickable(onClick = onNavigateBack),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.Back),
+                                contentDescription = strings.back,
+                                tint = sakuColors.title,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Text(
+                            text = strings.transactionDetailTitle,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 8.dp)
                         )
-                    }
 
-                    Text(
-                        text = strings.transactionDetailTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
-                            .background(sakuColors.surface, CircleShape)
-                            .border(1.dp, sakuColors.border, CircleShape)
-                            .clickable {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
+                                .clip(CircleShape)
+                                .background(sakuColors.surface)
+                                .border(1.dp, sakuColors.border, CircleShape)
+                                .clickable {
                                 try {
                                     val sendIntent = Intent().apply {
                                         action = Intent.ACTION_SEND
@@ -151,52 +169,61 @@ fun TransactionDetailScreen(
                         )
                     }
                 }
+                }
             }
 
             // 2. Receipt Hero Box (Frame 2008)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(24.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(24.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(24.dp))
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        // Category Icon
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .background(SakuAmberBg, RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(24.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(24.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(24.dp))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ShoppingCart,
-                                contentDescription = null,
-                                tint = SakuAmber,
-                                modifier = Modifier.size(28.dp)
+                            // Category Icon
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .background(SakuAmberBg, RoundedCornerShape(16.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ShoppingCart,
+                                    contentDescription = null,
+                                    tint = SakuAmber,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Text(
+                                text = strings.localizeTransactionTitle(detail.title),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sakuColors.textDark,
+                                textAlign = TextAlign.Center
                             )
-                        }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
-                        Text(
-                            text = strings.localizeTransactionTitle(detail.title),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sakuColors.textDark
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = if (detail.amount < 0) "-${formatRupiah(Math.abs(detail.amount))}" else "+${formatRupiah(detail.amount)}",
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (detail.amount < 0) SakuExpenseRed else SakuEmerald
-                        )
+                            AutoFitSingleLineText(
+                                text = if (detail.amount < 0) "-${formatRupiah(Math.abs(detail.amount))}" else "+${formatRupiah(detail.amount)}",
+                                color = if (detail.amount < 0) SakuExpenseRed else SakuEmerald,
+                                maxFontSize = 30.sp,
+                                minFontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -223,19 +250,21 @@ fun TransactionDetailScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
             // 3. Metadata Key-Value Details Card (Frame 2008)
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(20.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                        .padding(20.dp)
-                ) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+                            .padding(20.dp)
+                    ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         DetailRow(
                             if (isEn) "Transaction Type" else "Jenis Transaksi",
@@ -253,70 +282,81 @@ fun TransactionDetailScreen(
                         DetailDivider()
                         DetailRow(strings.detailNotes, detail.notes)
                     }
+                    }
                 }
             }
 
             // 4. Struk Belanja Terlampir Card
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = sakuColors.cardShadow)
-                        .background(sakuColors.surface, RoundedCornerShape(16.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(16.dp))
-                        .clickable {
-                            scope.launch { snackbarHostState.showSnackbar(if (isEn) "Opening original receipt photo preview..." else "Membuka pratinjau foto struk asli...") }
-                        }
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = sakuColors.cardShadow)
+                            .background(sakuColors.surface, RoundedCornerShape(16.dp))
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(16.dp))
+                            .clickable {
+                                scope.launch { snackbarHostState.showSnackbar(if (isEn) "Opening original receipt photo preview..." else "Membuka pratinjau foto struk asli...") }
+                            }
+                            .padding(16.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(sakuColors.pillBg, RoundedCornerShape(10.dp)),
-                                contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Description,
-                                    contentDescription = null,
-                                    tint = sakuColors.pillText,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .background(sakuColors.pillBg, RoundedCornerShape(10.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Description,
+                                        contentDescription = null,
+                                        tint = sakuColors.pillText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = if (isEn) "Attached Purchase Receipt" else "Struk Belanja Terlampir",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sakuColors.textDark
+                                    )
+                                    Text(
+                                        text = if (isEn) "Shopping items recorded in SAKU" else "Item belanja tercatat di SAKU",
+                                        fontSize = 11.sp,
+                                        color = sakuColors.textSecondary
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = if (isEn) "Attached Purchase Receipt" else "Struk Belanja Terlampir",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
-                                Text(
-                                    text = if (isEn) "Shopping items recorded in SAKU" else "Item belanja tercatat di SAKU",
-                                    fontSize = 11.sp,
-                                    color = sakuColors.textSecondary
-                                )
-                            }
-                        }
 
-                        Text(
-                            text = if (isEn) "View ›" else "Lihat ›",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SakuEmerald
-                        )
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            Text(
+                                text = if (isEn) "View ›" else "Lihat ›",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SakuEmerald,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
 
             // 5. Action Buttons (Edit Transaksi & Hapus Transaksi)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Edit Transaksi
                     Box(
                         modifier = Modifier
@@ -378,6 +418,7 @@ fun TransactionDetailScreen(
                         }
                     }
                 }
+                }
             }
 
             item {
@@ -397,13 +438,15 @@ fun DetailRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
             fontSize = 12.sp,
-            color = sakuColors.textSecondary
+            color = sakuColors.textSecondary,
+            modifier = Modifier.weight(0.42f)
         )
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             fontSize = 13.sp,
@@ -412,7 +455,9 @@ fun DetailRow(
                 isHighlightRed -> SakuExpenseRed
                 isHighlightGreen -> SakuEmerald
                 else -> sakuColors.textDark
-            }
+            },
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.58f)
         )
     }
 }
