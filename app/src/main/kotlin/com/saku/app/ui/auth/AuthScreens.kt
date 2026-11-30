@@ -766,38 +766,38 @@ fun LoginScreen(
                                         snackbarHostState.showSnackbar(strings.biometricNotEnabledYet)
                                     }
                                 } else if (act != null) {
-                                    val availability = BiometricHelper.checkAvailability(context)
-                                    if (availability == BiometricAvailability.AVAILABLE) {
-                                        BiometricHelper.showBiometricPrompt(
-                                            activity = act,
-                                            title = strings.biometricPromptTitle,
-                                            subtitle = strings.biometricPromptSubtitle,
-                                            negativeButtonText = strings.biometricPromptNegative,
-                                            onSuccess = {
-                                                scope.launch {
-                                                    preferences.setLoggedIn(true)
-                                                    snackbarHostState.showSnackbar(strings.biometricAuthSuccess)
-                                                    onLoginSuccess()
+                                    when (BiometricHelper.checkAvailability(context)) {
+                                        BiometricAvailability.AVAILABLE -> {
+                                            BiometricHelper.showBiometricPrompt(
+                                                activity = act,
+                                                title = strings.biometricPromptTitle,
+                                                subtitle = strings.biometricPromptSubtitle,
+                                                negativeButtonText = strings.biometricPromptNegative,
+                                                onSuccess = {
+                                                    scope.launch {
+                                                        preferences.setLoggedIn(true)
+                                                        snackbarHostState.showSnackbar(strings.biometricAuthSuccess)
+                                                        onLoginSuccess()
+                                                    }
+                                                },
+                                                onCancel = {},
+                                                onError = {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(strings.biometricAuthFailed)
+                                                    }
                                                 }
-                                            },
-                                            onError = {
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar(strings.biometricAuthFailed)
-                                                }
-                                            }
-                                        )
-                                    } else {
-                                        scope.launch {
-                                            preferences.setLoggedIn(true)
-                                            snackbarHostState.showSnackbar(strings.biometricAuthSuccess)
-                                            kotlinx.coroutines.delay(300)
-                                            onLoginSuccess()
+                                            )
                                         }
-                                    }
-                                } else {
-                                    scope.launch {
-                                        preferences.setLoggedIn(true)
-                                        onLoginSuccess()
+                                        BiometricAvailability.NOT_ENROLLED -> {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(strings.biometricNotEnrolled)
+                                            }
+                                        }
+                                        else -> {
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(strings.biometricNotAvailable)
+                                            }
+                                        }
                                     }
                                 }
                             },
@@ -922,9 +922,9 @@ fun RegisterScreen(
             nextTermsError == null
         ) {
             scope.launch {
-                preferences.setUserProfile(trimmedName, trimmedEmail, "")
+                preferences.setUserIdentity(trimmedName, trimmedEmail)
                 preferences.setLoggedIn(true)
-                DefaultDataRepository.getInstance().updateUserName(trimmedName)
+                DefaultDataRepository.getInstance(context).updateUserName(trimmedName)
                 onRegisterSuccess()
             }
         }
@@ -1100,9 +1100,9 @@ fun RegisterScreen(
                                 scope.launch {
                                     val name = fullName.trim().ifEmpty { "Damar Prasetyo" }
                                     val mail = email.trim().ifEmpty { "damar.prasetyo@email.com" }
-                                    preferences.setUserProfile(name, mail, "")
+                                    preferences.setUserIdentity(name, mail)
                                     preferences.setLoggedIn(true)
-                                    DefaultDataRepository.getInstance().updateUserName(name)
+                                    DefaultDataRepository.getInstance(context).updateUserName(name)
                                     onRegisterSuccess()
                                 }
                             }

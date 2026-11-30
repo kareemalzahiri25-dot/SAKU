@@ -32,22 +32,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
 import com.saku.app.data.localization.AppStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.getStrings
@@ -79,34 +86,73 @@ class MainActivity : FragmentActivity() {
         ThemeMode.DARK -> true
       }
 
-      val biometricAvailable = remember {
-        BiometricHelper.checkAvailability(this@MainActivity) == BiometricAvailability.AVAILABLE
+      val lifecycleOwner = LocalLifecycleOwner.current
+      val windowInfo = LocalWindowInfo.current
+      var biometricAvailable by remember {
+        mutableStateOf(
+          BiometricHelper.checkAvailability(this@MainActivity) == BiometricAvailability.AVAILABLE
+        )
       }
-      var isBiometricUnlocked by rememberSaveable { mutableStateOf(false) }
-      var biometricError by remember { mutableStateOf<String?>(null) }
+      DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+          if (event == Lifecycle.Event.ON_RESUME) {
+            biometricAvailable =
+              BiometricHelper.checkAvailability(this@MainActivity) == BiometricAvailability.AVAILABLE
+          }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+          lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+      }
 
-      val shouldRequireBiometric = isLoggedIn && isBiometricEnabled && biometricAvailable && !isBiometricUnlocked
+      val isBiometricSessionUnlocked by appPreferences.isBiometricSessionUnlocked.collectAsState()
+      var biometricError by remember { mutableStateOf<String?>(null) }
+      var isPromptActive by remember { mutableStateOf(false) }
+      var hasAutoPromptedThisLock by remember { mutableStateOf(false) }
+      val initialRoute = remember { if (appPreferences.isLoggedIn.value) Main else Login }
+
+      val shouldRequireBiometric =
+        isLoggedIn && isBiometricEnabled && biometricAvailable && !isBiometricSessionUnlocked
 
       fun triggerBiometricUnlock() {
+        if (isPromptActive) return
         biometricError = null
+        isPromptActive = true
         BiometricHelper.showBiometricPrompt(
           activity = this@MainActivity,
           title = strings.biometricPromptTitle,
           subtitle = strings.biometricPromptSubtitle,
           negativeButtonText = strings.biometricPromptNegative,
           onSuccess = {
+            isPromptActive = false
             biometricError = null
-            isBiometricUnlocked = true
+            appPreferences.setBiometricSessionUnlocked(true)
+          },
+          onCancel = {
+            isPromptActive = false
           },
           onError = { err ->
+            isPromptActive = false
             biometricError = err
           }
         )
       }
 
-      LaunchedEffect(shouldRequireBiometric) {
-        if (shouldRequireBiometric) {
-          triggerBiometricUnlock()
+      LaunchedEffect(shouldRequireBiometric, lifecycleOwner) {
+        if (!shouldRequireBiometric) {
+          hasAutoPromptedThisLock = false
+          return@LaunchedEffect
+        }
+        if (hasAutoPromptedThisLock) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+          if (shouldRequireBiometric && !hasAutoPromptedThisLock) {
+            snapshotFlow { windowInfo.isWindowFocused }.first { it }
+            if (shouldRequireBiometric && !hasAutoPromptedThisLock) {
+              hasAutoPromptedThisLock = true
+              triggerBiometricUnlock()
+            }
+          }
         }
       }
 
@@ -141,7 +187,7 @@ class MainActivity : FragmentActivity() {
                 onUnlockClick = { triggerBiometricUnlock() }
               )
             } else {
-              MainNavigation()
+              MainNavigation(initialRoute = initialRoute)
             }
           }
         }
@@ -178,13 +224,13 @@ private fun BiometricLockScreen(
       modifier = Modifier
         .size(84.dp)
         .clip(CircleShape)
-        .background(sakuColors.chipActiveBg),
+        .background(sakuColors.pillBg),
       contentAlignment = Alignment.Center
     ) {
       Icon(
         painter = painterResource(id = SakuIcons.Fingerprint),
         contentDescription = strings.biometricTitle,
-        tint = sakuColors.primary,
+        tint = sakuColors.pillText,
         modifier = Modifier.size(42.dp)
       )
     }
@@ -226,14 +272,14 @@ private fun BiometricLockScreen(
         .height(50.dp),
       shape = RoundedCornerShape(14.dp),
       colors = ButtonDefaults.buttonColors(
-        containerColor = sakuColors.primary,
-        contentColor = Color.White
+        containerColor = sakuColors.chipActiveBg,
+        contentColor = sakuColors.chipActiveText
       )
     ) {
       Icon(
         painter = painterResource(id = SakuIcons.Fingerprint),
         contentDescription = null,
-        tint = Color.White,
+        tint = sakuColors.chipActiveText,
         modifier = Modifier.size(20.dp)
       )
       Spacer(modifier = Modifier.width(8.dp))

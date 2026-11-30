@@ -30,14 +30,20 @@ data class TransactionDetail(
     val pocket: String = "Kebutuhan Pokok",
     val date: String = "18 Nov 2026, 14:32",
     val method: String = "OCR Scan Struk (Gemini AI)",
-    val notes: String = "Superindo - Bahan Makanan Bulanan"
+    val notes: String = "Superindo - Bahan Makanan Bulanan",
+    val timestampMillis: Long = 0L,
+    val assetId: String = "a1",
+    val receiptImagePath: String? = null
 ) : NavKey
 
 @Serializable
 data object Profile : NavKey
 
 @Serializable
-data object EditProfileAndApi : NavKey
+data object EditProfile : NavKey
+
+@Serializable
+data object GeminiApiConfig : NavKey
 
 @Serializable
 data object Login : NavKey

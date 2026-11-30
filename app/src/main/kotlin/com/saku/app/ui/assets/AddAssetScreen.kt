@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,7 +46,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
@@ -73,13 +80,17 @@ fun AddAssetScreen(
     val sakuColors = LocalSakuColors.current
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
+    val context = LocalContext.current
 
     var assetName by remember(isEn) { mutableStateOf(if (isEn) "Mandiri Payroll Bank Savings" else "Tabungan Bank Mandiri Payroll") }
     var assetAmount by remember { mutableLongStateOf(5000000L) }
+    var assetAmountText by remember { mutableStateOf("5000000") }
     var accountNumber by remember { mutableStateOf("137-00-xxxx-889 • PT Bank Mandiri") }
     var selectedClass by remember { mutableStateOf(AssetClass.CASH) }
     var selectedYieldIndex by remember { mutableStateOf(0) } // 0% (Kas)
     var isLiquid by remember { mutableStateOf(true) }
+    var includeInBalance by remember { mutableStateOf(true) }
+    var hasManualIncludeInBalance by remember { mutableStateOf(false) }
 
     val yieldChips = listOf(
         if (isEn) "0% (Cash)" else "0% (Kas)",
@@ -204,18 +215,43 @@ fun AddAssetScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            // Quick Chips: +500rb, +1 Juta, +5 Juta, +10 Jt
+                            OutlinedTextField(
+                                value = assetAmountText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(13)
+                                    assetAmountText = digits
+                                    assetAmount = digits.toLongOrNull() ?: 0L
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                prefix = { Text("Rp ") },
+                                textStyle = TextStyle(fontFeatureSettings = "tnum"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = sakuColors.surfaceVariant,
+                                    unfocusedContainerColor = sakuColors.surfaceVariant,
+                                    focusedBorderColor = sakuColors.title,
+                                    unfocusedBorderColor = sakuColors.border,
+                                    focusedTextColor = sakuColors.textDark,
+                                    unfocusedTextColor = sakuColors.textDark
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Quick Chips: -500rb, +500rb, +1 Juta, +5 Juta
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val chips = listOf(
+                                    Pair(if (isEn) "-500k" else "-500rb", -500000L),
                                     Pair(if (isEn) "+500k" else "+500rb", 500000L),
                                     Pair(if (isEn) "+1M" else "+1 Juta", 1000000L),
-                                    Pair(if (isEn) "+5M" else "+5 Juta", 5000000L),
-                                    Pair(if (isEn) "+10M" else "+10 Jt", 10000000L)
+                                    Pair(if (isEn) "+5M" else "+5 Juta", 5000000L)
                                 )
                                 chips.forEach { (label, value) ->
                                     val isSelected = value == 5000000L
@@ -230,7 +266,10 @@ fun AddAssetScreen(
                                                 color = if (isSelected) SakuEmerald else Color.Transparent,
                                                 shape = RoundedCornerShape(10.dp)
                                             )
-                                            .clickable { assetAmount += value }
+                                            .clickable {
+                                                assetAmount = (assetAmount + value).coerceAtLeast(0L)
+                                                assetAmountText = assetAmount.toString()
+                                            }
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -315,7 +354,12 @@ fun AddAssetScreen(
                                             label = label,
                                             icon = icon,
                                             isSelected = selectedClass == ac,
-                                            onClick = { selectedClass = ac },
+                                            onClick = {
+                                                selectedClass = ac
+                                                if (!hasManualIncludeInBalance) {
+                                                    includeInBalance = (ac == AssetClass.CASH || ac == AssetClass.CASH_RESERVE)
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -329,7 +373,12 @@ fun AddAssetScreen(
                                             label = label,
                                             icon = icon,
                                             isSelected = selectedClass == ac,
-                                            onClick = { selectedClass = ac },
+                                            onClick = {
+                                                selectedClass = ac
+                                                if (!hasManualIncludeInBalance) {
+                                                    includeInBalance = (ac == AssetClass.CASH || ac == AssetClass.CASH_RESERVE)
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -417,7 +466,10 @@ fun AddAssetScreen(
 
                         // E. Status Likuiditas Aset
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { isLiquid = !isLiquid },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -430,28 +482,82 @@ fun AddAssetScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = if (isEn) "Funds can be withdrawn / used at any time" else "Dana dapat ditarik/digunakan sewaktu-waktu",
+                                    text = if (isLiquid) {
+                                        if (isEn) "Funds can be withdrawn / used at any time" else "Dana dapat ditarik/digunakan sewaktu-waktu"
+                                    } else {
+                                        if (isEn) "Long-term / locked valuation asset" else "Aset jangka panjang / tidak langsung likuid"
+                                    },
                                     fontSize = 11.sp,
                                     color = sakuColors.textSecondary,
                                     lineHeight = 15.sp
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
-                            // Badge Likuid
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(if (sakuColors.isDark) Color(0xFF133E2B) else Color(0xFFECFDF5))
-                                    .border(1.dp, SakuEmerald, RoundedCornerShape(13.dp))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
+                            Switch(
+                                checked = isLiquid,
+                                onCheckedChange = { isLiquid = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = SakuEmerald,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = sakuColors.border
+                                )
+                            )
+                        }
+
+                        // Divider
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(sakuColors.divider)
+                        )
+
+                        // F. Sertakan di Total Saldo Beranda
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    hasManualIncludeInBalance = true
+                                    includeInBalance = !includeInBalance
+                                },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isEn) "●  Liquid" else "●  Likuid",
+                                    text = if (isEn) "Include in Home Total Balance" else "Sertakan di Total Saldo Beranda",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = sakuColors.textDark
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (includeInBalance) {
+                                        if (isEn) "Counted in Home balance & transaction source list" else "Ikut dihitung pada saldo utama & pilihan sumber transaksi"
+                                    } else {
+                                        if (isEn) "Tracked separately in Assets net worth only" else "Dicatat terpisah di total nilai aset (tidak masuk saldo harian)"
+                                    },
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SakuEmerald
+                                    color = sakuColors.textSecondary,
+                                    lineHeight = 15.sp
                                 )
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Switch(
+                                checked = includeInBalance,
+                                onCheckedChange = {
+                                    hasManualIncludeInBalance = true
+                                    includeInBalance = it
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = SakuEmerald,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = sakuColors.border
+                                )
+                            )
                         }
                     }
                     }
@@ -470,12 +576,14 @@ fun AddAssetScreen(
                             .clip(RoundedCornerShape(16.dp))
                             .background(sakuColors.title)
                             .clickable {
-                                DefaultDataRepository.getInstance().addAsset(
-                                    name = assetName,
-                                    institution = accountNumber,
-                                    amount = assetAmount,
+                                DefaultDataRepository.getInstance(context).addAssetWithOptions(
+                                    name = assetName.trim().ifEmpty { if (isEn) "New Asset" else "Aset Baru" },
+                                    institution = accountNumber.trim().ifEmpty { "-" },
+                                    amount = assetAmount.coerceAtLeast(0L),
                                     assetClass = selectedClass,
-                                    yieldText = yieldChips.getOrElse(selectedYieldIndex) { "+5.0%" }
+                                    yieldText = yieldChips.getOrElse(selectedYieldIndex) { "+5.0%" },
+                                    isLiquid = isLiquid,
+                                    includeInBalance = includeInBalance
                                 )
                                 onNavigateBack()
                             }

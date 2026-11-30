@@ -125,7 +125,10 @@ import com.saku.app.util.ImageUtils
 fun MainScreen(
     onItemClick: (NavKey) -> Unit = {},
     modifier: Modifier = Modifier,
-    viewModel: MainScreenViewModel = viewModel { MainScreenViewModel(DefaultDataRepository.getInstance()) }
+    viewModel: MainScreenViewModel = run {
+        val context = LocalContext.current
+        viewModel { MainScreenViewModel(DefaultDataRepository.getInstance(context)) }
+    }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 

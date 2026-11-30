@@ -115,16 +115,53 @@ object ImageUtils {
     }
 
     /**
-     * Helper Composable untuk memuat ImageBitmap dari path lokal secara reaktif & efisien.
+     * Menyalin foto struk dari URI kamera/galeri ke direktori internal aplikasi (`filesDir/receipts`)
+     * agar permanen dan tetap dapat dibuka dari riwayat & rincian transaksi.
+     */
+    fun saveReceiptImageFromUri(context: Context, uri: Uri): String? {
+        return try {
+            val receiptDir = File(context.filesDir, "receipts").apply {
+                if (!exists()) mkdirs()
+            }
+            val destinationFile = File(receiptDir, "receipt_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                FileOutputStream(destinationFile).use { outputStream ->
+                    inputStream.copyTo(outputStream)
+                }
+            }
+            if (destinationFile.exists() && destinationFile.length() > 0L) {
+                destinationFile.absolutePath
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Helper Composable untuk memuat ImageBitmap dari path lokal secara reaktif & efisien
+     * dengan downsampling agar aman dari OutOfMemoryError.
      */
     @Composable
-    fun rememberProfileBitmap(path: String?): ImageBitmap? {
+    fun rememberFileBitmap(path: String?, maxDimension: Int = 1280): ImageBitmap? {
         return remember(path) {
             if (!path.isNullOrBlank()) {
                 val file = File(path)
                 if (file.exists() && file.length() > 0) {
                     try {
-                        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
+                        var sampleSize = 1
+                        val maxSide = maxOf(boundsOptions.outWidth, boundsOptions.outHeight)
+                        if (maxSide > maxDimension) {
+                            while (maxSide / sampleSize > maxDimension) {
+                                sampleSize *= 2
+                            }
+                        }
+                        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                        BitmapFactory.decodeFile(file.absolutePath, decodeOptions)?.asImageBitmap()
                     } catch (e: Exception) {
                         e.printStackTrace()
                         null
@@ -133,4 +170,10 @@ object ImageUtils {
             } else null
         }
     }
+
+    /**
+     * Helper Composable untuk memuat ImageBitmap dari path lokal secara reaktif & efisien.
+     */
+    @Composable
+    fun rememberProfileBitmap(path: String?): ImageBitmap? = rememberFileBitmap(path, maxDimension = 512)
 }

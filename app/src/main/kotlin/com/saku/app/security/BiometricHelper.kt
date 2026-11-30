@@ -31,6 +31,7 @@ object BiometricHelper {
         subtitle: String,
         negativeButtonText: String = "Batal",
         onSuccess: () -> Unit,
+        onCancel: () -> Unit = {},
         onError: (String) -> Unit
     ) {
         val executor = ContextCompat.getMainExecutor(activity)
@@ -51,7 +52,14 @@ object BiometricHelper {
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     super.onAuthenticationError(errorCode, errString)
-                    onError(errString.toString())
+                    val isUserCancel = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    if (isUserCancel) {
+                        onCancel()
+                    } else {
+                        onError(errString.toString())
+                    }
                 }
 
                 override fun onAuthenticationFailed() {

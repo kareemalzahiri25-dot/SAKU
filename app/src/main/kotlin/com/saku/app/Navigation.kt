@@ -1,6 +1,7 @@
 package com.saku.app
 
 import androidx.compose.runtime.Composable
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
@@ -12,15 +13,16 @@ import com.saku.app.ui.auth.RegisterScreen
 import com.saku.app.ui.main.MainScreen
 import com.saku.app.ui.pockets.CreatePocketScreen
 import com.saku.app.ui.pockets.PocketsAndAssetsScreen
-import com.saku.app.ui.profile.EditProfileAndApiScreen
+import com.saku.app.ui.profile.EditProfileScreen
+import com.saku.app.ui.profile.GeminiApiScreen
 import com.saku.app.ui.profile.ProfileScreen
 import com.saku.app.ui.reports.ReportsScreen
 import com.saku.app.ui.transaction.AddTransactionScreen
 import com.saku.app.ui.transaction.TransactionDetailScreen
 
 @Composable
-fun MainNavigation() {
-    val backStack = rememberNavBackStack(Main)
+fun MainNavigation(initialRoute: NavKey = Main) {
+    val backStack = rememberNavBackStack(initialRoute)
 
     NavDisplay(
         backStack = backStack,
@@ -97,7 +99,7 @@ fun MainNavigation() {
                             backStack.add(Profile)
                         },
                         onNavigateToEditApi = {
-                            backStack.add(EditProfileAndApi)
+                            backStack.add(GeminiApiConfig)
                         }
                     )
                 }
@@ -147,7 +149,8 @@ fun MainNavigation() {
                             backStack.clear()
                             backStack.add(Reports)
                         },
-                        onNavigateToEditProfile = { backStack.add(EditProfileAndApi) },
+                        onNavigateToEditProfile = { backStack.add(EditProfile) },
+                        onNavigateToGeminiApi = { backStack.add(GeminiApiConfig) },
                         onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
                         onLogout = {
                             backStack.clear()
@@ -156,9 +159,16 @@ fun MainNavigation() {
                     )
                 }
 
-                // 9. Page Edit Profil & API (Frame 1436)
-                entry<EditProfileAndApi> {
-                    EditProfileAndApiScreen(
+                // 9. Page Edit Profil (Foto, Nama, Email)
+                entry<EditProfile> {
+                    EditProfileScreen(
+                        onNavigateBack = { backStack.removeLastOrNull() }
+                    )
+                }
+
+                // 9b. Page Khusus Konfigurasi API Gemini
+                entry<GeminiApiConfig> {
+                    GeminiApiScreen(
                         onNavigateBack = { backStack.removeLastOrNull() }
                     )
                 }

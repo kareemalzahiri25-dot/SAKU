@@ -15,6 +15,9 @@ data class DashboardSummary(
     val totalBalance: Long = 3250000L,
     val totalIncome: Long = 6800000L,
     val totalExpense: Long = 3250000L,
+    val includedAssetCount: Int = 0,
+    val totalAssetCount: Int = 0,
+    val totalAllAssets: Long = 0L,
     val pockets: List<PocketItem> = listOf(
         PocketItem(
             id = "1",
@@ -104,7 +107,10 @@ data class TransactionItem(
     val pocketName: String = "Kebutuhan Pokok",
     val dateText: String = "21 Nov 2026, 14:30",
     val method: String = "Manual",
-    val notes: String = ""
+    val notes: String = "",
+    val timestampMillis: Long = com.saku.app.util.SakuDateUtils.parseDateTextToMillis(dateText),
+    val assetId: String = "a1",
+    val receiptImagePath: String? = null
 )
 
 fun TransactionItem.toDetail(): com.saku.app.TransactionDetail {
@@ -123,7 +129,10 @@ fun TransactionItem.toDetail(): com.saku.app.TransactionDetail {
         pocket = pocketName,
         date = dateText,
         method = method,
-        notes = if (notes.isNotBlank()) notes else "Transaksi SAKU - $title"
+        notes = if (notes.isNotBlank()) notes else "Transaksi SAKU - $title",
+        timestampMillis = timestampMillis,
+        assetId = assetId,
+        receiptImagePath = receiptImagePath
     )
 }
 
@@ -160,7 +169,9 @@ data class PocketDetailItem(
     val accentColor: Color,
     val bgColor: Color,
     val categoryType: CategoryType = CategoryType.GENERAL,
-    @get:DrawableRes val iconRes: Int? = null
+    @get:DrawableRes val iconRes: Int? = null,
+    val alertEnabled: Boolean = true,
+    val resetCycle: String = "Setiap Tanggal 1 Awal Bulan"
 ) {
     val progress: Float
         get() = if (limit > 0) (spent.toFloat() / limit.toFloat()).coerceIn(0f, 1f) else 0f
@@ -245,7 +256,9 @@ data class AssetItem(
     val badgeBg: Color,
     val accentColor: Color,
     val bgColor: Color,
-    val assetClass: AssetClass
+    val assetClass: AssetClass,
+    val isLiquid: Boolean = assetClass != AssetClass.INVESTMENT,
+    val includeInBalance: Boolean = (assetClass == AssetClass.CASH || assetClass == AssetClass.CASH_RESERVE)
 )
 
 data class AssetsOverviewData(

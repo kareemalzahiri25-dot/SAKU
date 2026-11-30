@@ -38,6 +38,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -121,14 +124,22 @@ fun PocketsAndAssetsScreen(
     dataRepository: DataRepository = DefaultDataRepository.getInstance(),
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val resolvedRepository = remember(dataRepository, context) {
+        if (dataRepository === DefaultDataRepository.getInstance()) {
+            DefaultDataRepository.getInstance(context)
+        } else {
+            dataRepository
+        }
+    }
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var selectedCategory by remember { mutableStateOf(PocketCategory.ALL) }
     var selectedAssetClass by remember { mutableStateOf<AssetClass?>(null) }
     var editingPocket by remember { mutableStateOf<PocketDetailItem?>(null) }
     var editingAsset by remember { mutableStateOf<AssetItem?>(null) }
 
-    val pocketsData by dataRepository.pocketsData.collectAsState()
-    val assetsData by dataRepository.assetsData.collectAsState()
+    val pocketsData by resolvedRepository.pocketsData.collectAsState()
+    val assetsData by resolvedRepository.assetsData.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -510,12 +521,13 @@ fun PocketsAndAssetsScreen(
         ManagePocketBottomSheet(
             pocket = targetPocket,
             onDismiss = { editingPocket = null },
-            onSave = { newName, newCategory, newLimit ->
-                dataRepository.updatePocket(
+            onSave = { newName, newCategory, newLimit, newAlertEnabled ->
+                resolvedRepository.updatePocketWithOptions(
                     id = targetPocket.id,
                     name = newName,
                     category = newCategory,
-                    limit = newLimit
+                    limit = newLimit,
+                    alertEnabled = newAlertEnabled
                 )
                 editingPocket = null
                 scope.launch {
@@ -523,7 +535,7 @@ fun PocketsAndAssetsScreen(
                 }
             },
             onDelete = {
-                dataRepository.deletePocket(targetPocket.id)
+                resolvedRepository.deletePocket(targetPocket.id)
                 editingPocket = null
                 scope.launch {
                     snackbarHostState.showSnackbar(strings.pocketDeletedSuccess)
@@ -536,14 +548,16 @@ fun PocketsAndAssetsScreen(
         ManageAssetBottomSheet(
             asset = targetAsset,
             onDismiss = { editingAsset = null },
-            onSave = { newName, newInstitution, newAmount, newClass ->
-                dataRepository.updateAsset(
+            onSave = { newName, newInstitution, newAmount, newClass, newIsLiquid, newIncludeInBalance ->
+                resolvedRepository.updateAssetWithOptions(
                     id = targetAsset.id,
                     name = newName,
                     institution = newInstitution,
                     amount = newAmount,
                     assetClass = newClass,
-                    yieldText = targetAsset.badgeText
+                    yieldText = targetAsset.badgeText,
+                    isLiquid = newIsLiquid,
+                    includeInBalance = newIncludeInBalance
                 )
                 editingAsset = null
                 scope.launch {
@@ -551,7 +565,7 @@ fun PocketsAndAssetsScreen(
                 }
             },
             onDelete = {
-                dataRepository.deleteAsset(targetAsset.id)
+                resolvedRepository.deleteAsset(targetAsset.id)
                 editingAsset = null
                 scope.launch {
                     snackbarHostState.showSnackbar(strings.assetDeletedSuccess)
@@ -1026,15 +1040,17 @@ private fun CreatePocketGridTile(
 private fun ManagePocketBottomSheet(
     pocket: PocketDetailItem,
     onDismiss: () -> Unit,
-    onSave: (String, PocketCategory, Long) -> Unit,
+    onSave: (String, PocketCategory, Long, Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nameInput by remember(pocket.id) { mutableStateOf(pocket.name) }
     var limitInput by remember(pocket.id) { mutableLongStateOf(pocket.limit) }
     var limitText by remember(pocket.id) { mutableStateOf(pocket.limit.toString()) }
     var selectedCategory by remember(pocket.id) { mutableStateOf(pocket.category) }
+    var alertEnabled by remember(pocket.id) { mutableStateOf(pocket.alertEnabled) }
     var confirmDelete by remember(pocket.id) { mutableStateOf(false) }
 
     val quickDeltas = listOf(
@@ -1224,6 +1240,30 @@ private fun ManagePocketBottomSheet(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEn) "Budget Limit Alert (≥ 80%)" else "Peringatan Batas Kuota (≥ 80%)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = sakuColors.textDark,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = alertEnabled,
+                    onCheckedChange = { alertEnabled = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = sakuColors.title,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = sakuColors.border
+                    )
+                )
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
             // Save Button
@@ -1236,7 +1276,8 @@ private fun ManagePocketBottomSheet(
                         onSave(
                             nameInput.trim().ifEmpty { pocket.name },
                             selectedCategory,
-                            limitInput.coerceAtLeast(0L)
+                            limitInput.coerceAtLeast(0L),
+                            alertEnabled
                         )
                     }
                     .padding(vertical = 14.dp),
@@ -1653,6 +1694,7 @@ private fun AssetLedgerRow(
     onClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
     val isDark = sakuColors.isDark
     val iconTint = adaptiveAccentColor(asset.accentColor, isDark)
     val iconBg = if (isDark) asset.accentColor.copy(alpha = 0.18f) else asset.bgColor
@@ -1717,19 +1759,53 @@ private fun AssetLedgerRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .background(badgeBg, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = strings.localizeAssetBadge(asset.badgeText),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = badgeTextColor,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Box(
+                        modifier = Modifier
+                            .background(badgeBg, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = strings.localizeAssetBadge(asset.badgeText),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = badgeTextColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    val balanceBadgeBg = if (asset.includeInBalance) {
+                        if (isDark) SakuEmerald.copy(alpha = 0.22f) else SakuEmerald.copy(alpha = 0.12f)
+                    } else {
+                        sakuColors.pillBg
+                    }
+                    val balanceBadgeText = if (asset.includeInBalance) {
+                        if (isDark) SakuEmeraldLight else SakuDarkGreen
+                    } else {
+                        sakuColors.textSecondary
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(balanceBadgeBg, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (asset.includeInBalance) {
+                                if (isEn) "In Balance" else "Masuk Saldo"
+                            } else {
+                                if (isEn) "Separate" else "Terpisah"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = balanceBadgeText,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -1784,16 +1860,19 @@ private fun AssetLedgerRow(
 private fun ManageAssetBottomSheet(
     asset: AssetItem,
     onDismiss: () -> Unit,
-    onSave: (String, String, Long, AssetClass) -> Unit,
+    onSave: (String, String, Long, AssetClass, Boolean, Boolean) -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nameInput by remember(asset.id) { mutableStateOf(asset.name) }
     var institutionInput by remember(asset.id) { mutableStateOf(asset.institution) }
     var amountInput by remember(asset.id) { mutableLongStateOf(asset.amount) }
     var amountText by remember(asset.id) { mutableStateOf(asset.amount.toString()) }
     var selectedClass by remember(asset.id) { mutableStateOf(asset.assetClass) }
+    var isLiquidInput by remember(asset.id) { mutableStateOf(asset.isLiquid) }
+    var includeInBalanceInput by remember(asset.id) { mutableStateOf(asset.includeInBalance) }
     var confirmDelete by remember(asset.id) { mutableStateOf(false) }
 
     val quickDeltas = listOf(
@@ -2004,6 +2083,66 @@ private fun ManageAssetBottomSheet(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEn) "Liquid Asset (Ready to Use)" else "Aset Likuid (Siap Dipakai)",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = sakuColors.textDark,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = isLiquidInput,
+                    onCheckedChange = { isLiquidInput = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = SakuEmerald,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = sakuColors.border
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { includeInBalanceInput = !includeInBalanceInput },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isEn) "Include in Home Total Balance" else "Sertakan di Total Saldo Beranda",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = sakuColors.textDark
+                    )
+                    Text(
+                        text = if (includeInBalanceInput) {
+                            if (isEn) "Counted in Home balance" else "Masuk hitungan Saldo Beranda"
+                        } else {
+                            if (isEn) "Tracked separately in Assets only" else "Terpisah (hanya di Total Aset)"
+                        },
+                        fontSize = 11.sp,
+                        color = sakuColors.textSecondary
+                    )
+                }
+                Switch(
+                    checked = includeInBalanceInput,
+                    onCheckedChange = { includeInBalanceInput = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = SakuEmerald,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = sakuColors.border
+                    )
+                )
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
             // Save Button
@@ -2017,7 +2156,9 @@ private fun ManageAssetBottomSheet(
                             nameInput.trim().ifEmpty { asset.name },
                             institutionInput.trim().ifEmpty { asset.institution },
                             amountInput.coerceAtLeast(0L),
-                            selectedClass
+                            selectedClass,
+                            isLiquidInput,
+                            includeInBalanceInput
                         )
                     }
                     .padding(vertical = 14.dp),

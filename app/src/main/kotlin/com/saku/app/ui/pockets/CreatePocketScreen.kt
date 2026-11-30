@@ -21,8 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -40,13 +41,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.saku.app.data.CategoryType
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.PocketCategory
 import com.saku.app.data.localization.EnglishStrings
@@ -74,14 +80,24 @@ fun CreatePocketScreen(
     val sakuColors = LocalSakuColors.current
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
+    val context = LocalContext.current
 
     var pocketName by remember(isEn) { mutableStateOf(if (isEn) "Digital Subscriptions & Fun" else "Langganan & Hiburan Digital") }
     var limitAmount by remember { mutableLongStateOf(1000000L) }
+    var limitText by remember { mutableStateOf("1000000") }
     var selectedCategory by remember { mutableStateOf(PocketCategory.KEINGINAN) }
     var selectedColorIndex by remember { mutableStateOf(3) } // Purple by default
     var selectedIconIndex by remember { mutableStateOf(0) } // Sparkle
     var isAlertEnabled by remember { mutableStateOf(true) }
-    var resetCycle by remember(isEn) { mutableStateOf(if (isEn) "1st of Every Month" else "Setiap Tanggal 1 Awal Bulan") }
+    val cycleOptions = remember(isEn) {
+        if (isEn) {
+            listOf("1st of Every Month", "25th of Every Month (Payday)", "Every Monday (Weekly)")
+        } else {
+            listOf("Setiap Tanggal 1 Awal Bulan", "Setiap Tanggal 25 (Gajian)", "Setiap Hari Senin (Mingguan)")
+        }
+    }
+    var resetCycle by remember(isEn) { mutableStateOf(cycleOptions.first()) }
+    var resetCycleMenuExpanded by remember { mutableStateOf(false) }
 
     val colors = listOf(
         Color(0xFFD97706), // Amber
@@ -211,16 +227,41 @@ fun CreatePocketScreen(
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                            // Quick Chips: +100rb, +250rb, +500rb, +1 Juta
+                            OutlinedTextField(
+                                value = limitText,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(12)
+                                    limitText = digits
+                                    limitAmount = digits.toLongOrNull() ?: 0L
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                prefix = { Text("Rp ") },
+                                textStyle = TextStyle(fontFeatureSettings = "tnum"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = sakuColors.surfaceVariant,
+                                    unfocusedContainerColor = sakuColors.surfaceVariant,
+                                    focusedBorderColor = sakuColors.title,
+                                    unfocusedBorderColor = sakuColors.border,
+                                    focusedTextColor = sakuColors.textDark,
+                                    unfocusedTextColor = sakuColors.textDark
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Quick Chips: -100rb, +100rb, +500rb, +1 Juta
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 val chips = listOf(
+                                    Pair(if (isEn) "-100k" else "-100rb", -100000L),
                                     Pair(if (isEn) "+100k" else "+100rb", 100000L),
-                                    Pair(if (isEn) "+250k" else "+250rb", 250000L),
                                     Pair(if (isEn) "+500k" else "+500rb", 500000L),
                                     Pair(if (isEn) "+1M" else "+1 Juta", 1000000L)
                                 )
@@ -236,7 +277,10 @@ fun CreatePocketScreen(
                                                 color = if (value == 1000000L) SakuEmerald else Color.Transparent,
                                                 shape = RoundedCornerShape(10.dp)
                                             )
-                                            .clickable { limitAmount += value }
+                                            .clickable {
+                                                limitAmount = (limitAmount + value).coerceAtLeast(0L)
+                                                limitText = limitAmount.toString()
+                                            }
                                             .padding(vertical = 8.dp, horizontal = 4.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -507,29 +551,47 @@ fun CreatePocketScreen(
                                 color = sakuColors.textDark
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(sakuColors.surfaceVariant, RoundedCornerShape(12.dp))
-                                    .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(sakuColors.surfaceVariant)
+                                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                                        .clickable { resetCycleMenuExpanded = true }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
                                 ) {
-                                    Text(
-                                        text = "📅  $resetCycle",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = sakuColors.textDark
-                                    )
-                                    Text(
-                                        text = "▾",
-                                        fontSize = 14.sp,
-                                        color = sakuColors.textSecondary
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = resetCycle,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = sakuColors.textDark
+                                        )
+                                        Text(
+                                            text = "▾",
+                                            fontSize = 14.sp,
+                                            color = sakuColors.textSecondary
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = resetCycleMenuExpanded,
+                                    onDismissRequest = { resetCycleMenuExpanded = false }
+                                ) {
+                                    cycleOptions.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option) },
+                                            onClick = {
+                                                resetCycle = option
+                                                resetCycleMenuExpanded = false
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -552,13 +614,26 @@ fun CreatePocketScreen(
                             .clickable {
                                 val chosenColor = colors.getOrElse(selectedColorIndex) { SakuAmber }
                                 val chosenIcon = iconOptions.getOrElse(selectedIconIndex) { iconOptions.first() }
-                                DefaultDataRepository.getInstance().addPocket(
+                                val inferredCategoryType = when (chosenIcon.id) {
+                                    "food", "groceries" -> CategoryType.FOOD
+                                    "transport" -> CategoryType.TRANSPORT
+                                    "entertainment" -> CategoryType.ENTERTAINMENT
+                                    else -> when (selectedCategory) {
+                                        PocketCategory.POKOK -> CategoryType.FOOD
+                                        PocketCategory.KEINGINAN -> CategoryType.ENTERTAINMENT
+                                        else -> CategoryType.GENERAL
+                                    }
+                                }
+                                DefaultDataRepository.getInstance(context).addPocketWithOptions(
                                     name = pocketName.trim().ifEmpty { if (isEn) "New Pocket" else "Kantong Baru" },
                                     category = selectedCategory,
                                     limit = limitAmount.coerceAtLeast(0L),
                                     accentColor = chosenColor,
                                     bgColor = chosenColor.copy(alpha = 0.14f),
-                                    iconRes = chosenIcon.iconRes
+                                    categoryType = inferredCategoryType,
+                                    iconRes = chosenIcon.iconRes,
+                                    alertEnabled = isAlertEnabled,
+                                    resetCycle = resetCycle
                                 )
                                 onNavigateBack()
                             }

@@ -28,9 +28,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.SouthWest
 import androidx.compose.material.icons.outlined.SwapVert
@@ -82,8 +82,13 @@ import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.TransactionItem
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
+import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.localization.localizeTransactionTitle
 import com.saku.app.data.toDetail
+import com.saku.app.util.SakuDateUtils
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.abs
 import com.saku.app.ui.common.AdaptiveCenteredItem
 import com.saku.app.ui.common.SakuAdaptiveMainScaffold
 import com.saku.app.ui.common.adaptiveHorizontalPadding
@@ -133,65 +138,77 @@ fun ReportsScreen(
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val context = LocalContext.current
+    val resolvedRepository = remember(dataRepository, context) {
+        if (dataRepository === DefaultDataRepository.getInstance()) {
+            DefaultDataRepository.getInstance(context)
+        } else {
+            dataRepository
+        }
+    }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 1. Rentang Waktu Laporan State
-    var selectedYear by remember { mutableIntStateOf(2026) }
-    var selectedMonth by remember { mutableIntStateOf(11) } // 1-12 (11 = Nov)
+    val nowCal = remember { Calendar.getInstance() }
+    // 1. Rentang Waktu Laporan State (berbasis tanggal perangkat)
+    var selectedYear by remember { mutableIntStateOf(nowCal.get(Calendar.YEAR)) }
+    var selectedMonth by remember { mutableIntStateOf(nowCal.get(Calendar.MONTH) + 1) } // 1-12
     var periodTab by remember { mutableIntStateOf(1) } // 0 = Mingguan, 1 = Bulanan, 2 = Tahunan
     var showMonthPicker by remember { mutableStateOf(false) }
     var selectedCategoryName by remember { mutableStateOf<String?>(null) }
     var showCategoryDetailSheet by remember { mutableStateOf(false) }
 
+    val weeksInSelectedMonth = remember(selectedYear, selectedMonth, isEn) {
+        SakuDateUtils.weeksInMonth(selectedYear, selectedMonth, isEn)
+    }
+    var selectedWeekIndex by remember(selectedYear, selectedMonth) {
+        mutableIntStateOf(
+            SakuDateUtils.defaultWeekIndexForMonth(
+                SakuDateUtils.weeksInMonth(selectedYear, selectedMonth, isEn)
+            )
+        )
+    }
+    val activeWeekWindow = weeksInSelectedMonth.getOrElse(selectedWeekIndex.coerceIn(0, (weeksInSelectedMonth.size - 1).coerceAtLeast(0))) {
+        SakuDateUtils.WeekWindow(0L, Long.MAX_VALUE, "")
+    }
+
     // 2. Sorting & Filter State
     var selectedTxFilter by remember { mutableIntStateOf(0) } // 0 = Semua, 1 = Pengeluaran, 2 = Pemasukan
     var sortCategoriesDesc by remember { mutableStateOf(true) } // Sort category breakdown by amount
 
-    val allTransactions by dataRepository.allTransactions.collectAsState()
+    val allTransactions by resolvedRepository.allTransactions.collectAsState()
 
     val monthShortName = if (isEn) monthShortNamesEn[selectedMonth - 1] else monthShortNamesId[selectedMonth - 1]
-    val monthFullName = if (isEn) monthFullNamesEn[selectedMonth - 1] else monthFullNamesId[selectedMonth - 1]
     val periodLabel = when (periodTab) {
-        0 -> "16 - 22 $monthShortName $selectedYear"
+        0 -> activeWeekWindow.label
         2 -> "$selectedYear"
         else -> "$monthShortName $selectedYear"
     }
 
-    // Dynamic Filter by Period
-    val periodTransactions = remember(allTransactions, periodTab, selectedMonth, selectedYear) {
-        allTransactions.filter { tx ->
-            val date = tx.dateText
-            val matchesYear = date.contains(selectedYear.toString())
-            when (periodTab) {
-                0 -> {
-                    // Mingguan: transaksi dalam 7 hari terakhir di bulan & tahun terpilih
-                    matchesYear && (date.contains(monthShortNamesId[selectedMonth - 1]) || date.contains(monthShortNamesEn[selectedMonth - 1])) &&
-                            (date.contains("15") || date.contains("18") || date.contains("20") || date.contains("21") || date.contains("22"))
-                }
-                2 -> matchesYear // Tahunan: semua transaksi di tahun terpilih
-                else -> {
-                    // Bulanan: transaksi di bulan & tahun terpilih
-                    matchesYear && (date.contains(monthShortNamesId[selectedMonth - 1]) || date.contains(monthShortNamesEn[selectedMonth - 1]))
-                }
-            }
-        }
+    // Dynamic Filter by Period (timestampMillis nyata)
+    val periodTransactions = remember(allTransactions, periodTab, selectedMonth, selectedYear, activeWeekWindow) {
+        filterTransactionsForPeriod(
+            allTransactions = allTransactions,
+            periodTab = periodTab,
+            selectedYear = selectedYear,
+            selectedMonth = selectedMonth,
+            weekWindow = activeWeekWindow
+        )
     }
 
     val expenseTransactions = periodTransactions.filter { it.isExpense }
-    val totalExpense = expenseTransactions.sumOf { Math.abs(it.amount) }
+    val totalExpense = expenseTransactions.sumOf { abs(it.amount) }
     val totalIncome = periodTransactions.filter { !it.isExpense }.sumOf { it.amount }
 
     // Category Breakdown Calculation
-    val foodExpense = expenseTransactions.filter { it.categoryType == CategoryType.FOOD }.sumOf { Math.abs(it.amount) }
-    val transportExpense = expenseTransactions.filter { it.categoryType == CategoryType.TRANSPORT }.sumOf { Math.abs(it.amount) }
-    val entertainmentExpense = expenseTransactions.filter { it.categoryType == CategoryType.ENTERTAINMENT }.sumOf { Math.abs(it.amount) }
+    val foodExpense = expenseTransactions.filter { it.categoryType == CategoryType.FOOD }.sumOf { abs(it.amount) }
+    val transportExpense = expenseTransactions.filter { it.categoryType == CategoryType.TRANSPORT }.sumOf { abs(it.amount) }
+    val entertainmentExpense = expenseTransactions.filter { it.categoryType == CategoryType.ENTERTAINMENT }.sumOf { abs(it.amount) }
     val billsExpense = expenseTransactions.filter {
         it.categoryType != CategoryType.FOOD &&
         it.categoryType != CategoryType.TRANSPORT &&
         it.categoryType != CategoryType.ENTERTAINMENT &&
         it.categoryType != CategoryType.INCOME
-    }.sumOf { Math.abs(it.amount) }
+    }.sumOf { abs(it.amount) }
 
     // Accurate Percentages without rounding bug (0 rupiah stays 0%)
     val baseExpense = if (totalExpense > 0L) totalExpense.toDouble() else 1.0
@@ -200,26 +217,44 @@ fun ReportsScreen(
     val entertainmentPct = if (entertainmentExpense > 0L) Math.round((entertainmentExpense.toDouble() / baseExpense) * 100).toInt() else 0
     val billsPct = if (billsExpense > 0L) (100 - foodPct - transportPct - entertainmentPct).coerceAtLeast(0) else 0
 
-    // Filtered Transactions for the bottom list
-    val filteredTransactions = when (selectedTxFilter) {
-        1 -> periodTransactions.filter { it.isExpense }
-        2 -> periodTransactions.filter { !it.isExpense }
-        else -> periodTransactions
+    // Category Proportions Data (shared between summary card and detail sheet)
+    val catFood = if (isEn) "Food & Beverage" else "Makan & Minum"
+    val catTrans = if (isEn) "Transportation" else "Transportasi"
+    val catFun = if (isEn) "Entertainment" else "Keinginan & Hiburan"
+    val catBills = if (isEn) "Bills & Utilities" else "Tagihan & Lainnya"
+
+    // Filtered Transactions for the bottom list (respecting type filter AND optional category tap)
+    val filteredTransactions = remember(periodTransactions, selectedTxFilter, selectedCategoryName, catFood, catTrans, catFun, catBills) {
+        val byType = when (selectedTxFilter) {
+            1 -> periodTransactions.filter { it.isExpense }
+            2 -> periodTransactions.filter { !it.isExpense }
+            else -> periodTransactions
+        }
+        when (selectedCategoryName) {
+            catFood -> byType.filter { it.isExpense && it.categoryType == CategoryType.FOOD }
+            catTrans -> byType.filter { it.isExpense && it.categoryType == CategoryType.TRANSPORT }
+            catFun -> byType.filter { it.isExpense && it.categoryType == CategoryType.ENTERTAINMENT }
+            catBills -> byType.filter {
+                it.isExpense &&
+                    it.categoryType != CategoryType.FOOD &&
+                    it.categoryType != CategoryType.TRANSPORT &&
+                    it.categoryType != CategoryType.ENTERTAINMENT &&
+                    it.categoryType != CategoryType.INCOME
+            }
+            else -> byType
+        }
     }
 
     // Adaptive daily average
     val daysInPeriod = when (periodTab) {
         0 -> 7
         2 -> 365
-        else -> 30
+        else -> Calendar.getInstance().apply {
+            set(Calendar.YEAR, selectedYear)
+            set(Calendar.MONTH, (selectedMonth - 1).coerceIn(0, 11))
+        }.getActualMaximum(Calendar.DAY_OF_MONTH)
     }
     val dailyAverage = if (expenseTransactions.isNotEmpty()) totalExpense / daysInPeriod else 0L
-
-    // Category Proportions Data (shared between summary card and detail sheet)
-    val catFood = if (isEn) "Food & Beverage" else "Makan & Minum"
-    val catTrans = if (isEn) "Transportation" else "Transportasi"
-    val catFun = if (isEn) "Entertainment" else "Keinginan & Hiburan"
-    val catBills = if (isEn) "Bills & Utilities" else "Tagihan & Lainnya"
 
     val rawCategories = listOf(
         CategoryBreakdownData(catFood, foodExpense, foodPct, SakuAmber),
@@ -299,8 +334,8 @@ fun ReportsScreen(
                             .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
                             .clickable {
                                 scope.launch {
-                                    val exportTitle = "$monthShortName $selectedYear"
-                                    val uri = dataRepository.exportTransactionsCsv(context, filteredTransactions, exportTitle)
+                                    val exportTitle = periodLabel
+                                    val uri = resolvedRepository.exportTransactionsCsv(context, filteredTransactions, exportTitle)
                                     if (uri != null) {
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/csv"
@@ -336,31 +371,80 @@ fun ReportsScreen(
                         }
                     }
 
-                    // Month Dropdown Pill / Keterangan Tanggal (Opens Month-Year Picker)
-                    Box(
-                        modifier = Modifier
-                            .constrainAs(periodRef) {
-                                top.linkTo(topRowBarrier, margin = 10.dp)
-                                start.linkTo(parent.start)
-                                end.linkTo(parent.end)
-                                horizontalBias = 0f
-                                width = Dimension.preferredWrapContent
-                            }
-                            .heightIn(min = 44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(sakuColors.surface)
-                            .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                            .clickable { showMonthPicker = true }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    // Month Dropdown Pill / Week Stepper
+                    Row(
+                        modifier = Modifier.constrainAs(periodRef) {
+                            top.linkTo(topRowBarrier, margin = 10.dp)
+                            start.linkTo(parent.start)
+                            end.linkTo(parent.end)
+                            horizontalBias = 0f
+                            width = Dimension.preferredWrapContent
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "$periodLabel ▾",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sakuColors.textDark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (periodTab == 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(sakuColors.surface)
+                                    .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
+                                    .clickable(enabled = selectedWeekIndex > 0) {
+                                        selectedWeekIndex = (selectedWeekIndex - 1).coerceAtLeast(0)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = SakuIcons.ChevronLeft),
+                                    contentDescription = if (isEn) "Previous week" else "Minggu sebelumnya",
+                                    tint = if (selectedWeekIndex > 0) sakuColors.primary else sakuColors.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(sakuColors.surface)
+                                .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                                .clickable { showMonthPicker = true }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$periodLabel ▾",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sakuColors.textDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (periodTab == 0) {
+                            val maxWeekIdx = (weeksInSelectedMonth.size - 1).coerceAtLeast(0)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(sakuColors.surface)
+                                    .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
+                                    .clickable(enabled = selectedWeekIndex < maxWeekIdx) {
+                                        selectedWeekIndex = (selectedWeekIndex + 1).coerceAtMost(maxWeekIdx)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = SakuIcons.ChevronRight),
+                                    contentDescription = if (isEn) "Next week" else "Minggu berikutnya",
+                                    tint = if (selectedWeekIndex < maxWeekIdx) sakuColors.primary else sakuColors.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
                 }
@@ -418,7 +502,14 @@ fun ReportsScreen(
                             TotalExpenseTrendCard(
                                 periodTab = periodTab,
                                 totalExpense = totalExpense,
+                                totalIncome = totalIncome,
+                                dailyAverage = dailyAverage,
+                                dailyAverageLabel = strings.dailyAverageLabel,
+                                incomeLabel = strings.income,
                                 allTransactions = allTransactions,
+                                selectedYear = selectedYear,
+                                selectedMonth = selectedMonth,
+                                weekWindow = activeWeekWindow,
                                 isEn = isEn,
                                 modifier = Modifier.weight(1f)
                             )
@@ -445,7 +536,14 @@ fun ReportsScreen(
                         TotalExpenseTrendCard(
                             periodTab = periodTab,
                             totalExpense = totalExpense,
+                            totalIncome = totalIncome,
+                            dailyAverage = dailyAverage,
+                            dailyAverageLabel = strings.dailyAverageLabel,
+                            incomeLabel = strings.income,
                             allTransactions = allTransactions,
+                            selectedYear = selectedYear,
+                            selectedMonth = selectedMonth,
+                            weekWindow = activeWeekWindow,
                             isEn = isEn
                         )
                     }
@@ -510,7 +608,7 @@ fun ReportsScreen(
                         val yellowFilter = Color(0xFFEAB308)
                         val brightGreenFilter = Color(0xFF22C55E)
                         val filterOptions = listOf(
-                            TxFilterOption(strings.filterAll, Icons.Outlined.FormatListBulleted, yellowFilter, Color(0xFF142921)),
+                            TxFilterOption(strings.filterAll, Icons.AutoMirrored.Outlined.FormatListBulleted, yellowFilter, Color(0xFF142921)),
                             TxFilterOption(strings.filterExpense, Icons.Outlined.NorthEast, SakuExpenseRed, Color.White),
                             TxFilterOption(strings.filterIncome, Icons.Outlined.SouthWest, brightGreenFilter, Color.White)
                         )
@@ -555,6 +653,42 @@ fun ReportsScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (selectedCategoryName != null) {
+                item {
+                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(sakuColors.pillBg)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${if (isEn) "Category filter" else "Filter kategori"}: $selectedCategoryName",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sakuColors.pillText,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isEn) "Reset" else "Reset",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = sakuColors.title,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { selectedCategoryName = null }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
@@ -663,7 +797,7 @@ fun ReportsScreen(
                                                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                                                             ) {
                                                                 Text(
-                                                                    text = tx.pocketName,
+                                                                    text = strings.localizePocketName(tx.pocketName),
                                                                     fontSize = 10.sp,
                                                                     fontWeight = FontWeight.Medium,
                                                                     color = sakuColors.textSecondary,
@@ -776,8 +910,97 @@ fun ReportsScreen(
 }
 
 // ==========================================
-// DATA CLASS & HELPER COMPONENTS
+// DATA CLASS & AGGREGATION HELPERS
 // ==========================================
+
+internal fun filterTransactionsForPeriod(
+    allTransactions: List<TransactionItem>,
+    periodTab: Int,
+    selectedYear: Int,
+    selectedMonth: Int,
+    weekWindow: SakuDateUtils.WeekWindow
+): List<TransactionItem> {
+    return allTransactions.filter { tx ->
+        when (periodTab) {
+            0 -> tx.timestampMillis in weekWindow.startMillis..weekWindow.endMillis
+            2 -> SakuDateUtils.isInYear(tx.timestampMillis, selectedYear)
+            else -> SakuDateUtils.isInYearMonth(tx.timestampMillis, selectedYear, selectedMonth)
+        }
+    }
+}
+
+internal fun buildWeeklyChartBars(
+    allTransactions: List<TransactionItem>,
+    weekWindow: SakuDateUtils.WeekWindow,
+    isEn: Boolean
+): List<Triple<String, String, Long>> {
+    val shortDays = if (isEn) listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    else listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+    val fullDays = if (isEn) listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    else listOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
+
+    val totals = LongArray(7)
+    allTransactions.forEach { tx ->
+        if (tx.isExpense && tx.timestampMillis in weekWindow.startMillis..weekWindow.endMillis) {
+            val idx = SakuDateUtils.dayOfWeekMonToSunIndex(tx.timestampMillis)
+            totals[idx] += abs(tx.amount)
+        }
+    }
+    return (0..6).map { idx ->
+        Triple(shortDays[idx], fullDays[idx], totals[idx])
+    }
+}
+
+internal fun buildMonthlyChartBars(
+    allTransactions: List<TransactionItem>,
+    selectedYear: Int,
+    selectedMonth: Int,
+    isEn: Boolean
+): List<Triple<String, String, Long>> {
+    val shortMonths = if (isEn) monthShortNamesEn else monthShortNamesId
+    val fullMonths = if (isEn) monthFullNamesEn else monthFullNamesId
+    val months = SakuDateUtils.recentSixMonthsEndingAt(selectedYear, selectedMonth)
+    return months.map { (year, month) ->
+        val total = allTransactions
+            .filter { it.isExpense && SakuDateUtils.isInYearMonth(it.timestampMillis, year, month) }
+            .sumOf { abs(it.amount) }
+        val shortLabel = shortMonths[(month - 1).coerceIn(0, 11)]
+        val fullLabel = "${fullMonths[(month - 1).coerceIn(0, 11)]} $year"
+        Triple(shortLabel, fullLabel, total)
+    }
+}
+
+internal fun buildYearlyChartBars(
+    allTransactions: List<TransactionItem>,
+    selectedYear: Int,
+    isEn: Boolean
+): List<Triple<String, String, Long>> {
+    val quarterTitles = if (isEn) {
+        listOf(
+            "Quarter 1 (Jan–Mar)",
+            "Quarter 2 (Apr–Jun)",
+            "Quarter 3 (Jul–Sep)",
+            "Quarter 4 (Oct–Dec)"
+        )
+    } else {
+        listOf(
+            "Kuartal 1 (Jan–Mar)",
+            "Kuartal 2 (Apr–Jun)",
+            "Kuartal 3 (Jul–Sep)",
+            "Kuartal 4 (Okt–Des)"
+        )
+    }
+    val totals = LongArray(4)
+    allTransactions.forEach { tx ->
+        if (tx.isExpense && SakuDateUtils.isInYear(tx.timestampMillis, selectedYear)) {
+            val qIdx = (SakuDateUtils.quarterOf(tx.timestampMillis) - 1).coerceIn(0, 3)
+            totals[qIdx] += abs(tx.amount)
+        }
+    }
+    return (0..3).map { idx ->
+        Triple("Q${idx + 1}", "${quarterTitles[idx]} $selectedYear", totals[idx])
+    }
+}
 
 data class CategoryBreakdownData(
     val name: String,
@@ -790,7 +1013,14 @@ data class CategoryBreakdownData(
 private fun TotalExpenseTrendCard(
     periodTab: Int,
     totalExpense: Long,
+    totalIncome: Long,
+    dailyAverage: Long,
+    dailyAverageLabel: String,
+    incomeLabel: String,
     allTransactions: List<TransactionItem>,
+    selectedYear: Int,
+    selectedMonth: Int,
+    weekWindow: SakuDateUtils.WeekWindow,
     isEn: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -824,12 +1054,65 @@ private fun TotalExpenseTrendCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(sakuColors.trackBg)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = incomeLabel,
+                        fontSize = 10.sp,
+                        color = sakuColors.textSecondary
+                    )
+                    AutoFitSingleLineText(
+                        text = "+${formatRupiah(totalIncome)}",
+                        color = SakuIncomeGreen,
+                        maxFontSize = 13.sp,
+                        minFontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(24.dp)
+                        .background(sakuColors.border)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = dailyAverageLabel,
+                        fontSize = 10.sp,
+                        color = sakuColors.textSecondary
+                    )
+                    AutoFitSingleLineText(
+                        text = formatRupiah(dailyAverage),
+                        color = sakuColors.textDark,
+                        maxFontSize = 13.sp,
+                        minFontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             ExpenseCoordinateBarChart(
                 periodTab = periodTab,
                 allTransactions = allTransactions,
-                currentExpense = totalExpense,
+                selectedYear = selectedYear,
+                selectedMonth = selectedMonth,
+                weekWindow = weekWindow,
                 isEn = isEn,
                 primaryColor = sakuColors.primary,
                 trackColor = sakuColors.trackBg,
@@ -1078,7 +1361,9 @@ private fun CategoryBreakdownCard(
 fun ExpenseCoordinateBarChart(
     periodTab: Int,
     allTransactions: List<TransactionItem>,
-    currentExpense: Long,
+    selectedYear: Int,
+    selectedMonth: Int,
+    weekWindow: SakuDateUtils.WeekWindow,
     isEn: Boolean = false,
     primaryColor: Color,
     trackColor: Color,
@@ -1086,41 +1371,21 @@ fun ExpenseCoordinateBarChart(
     titleColor: Color = Color.Unspecified,
     textSecondary: Color
 ) {
-    var selectedBarIndex by remember(periodTab) { mutableIntStateOf(-1) }
+    var selectedBarIndex by remember(periodTab, selectedYear, selectedMonth, weekWindow) { mutableIntStateOf(-1) }
 
-    // Generate bars dynamically according to active periodTab: (shortLabel, fullDetailLabel, amount)
-    val barsData: List<Triple<String, String, Long>> = when (periodTab) {
-        0 -> {
-            // Weekly: Sen, Sel, Rab, Kam, Jum, Sab, Min
-            listOf(
-                Triple("Sen", if (isEn) "Monday" else "Senin", 0L),
-                Triple("Sel", if (isEn) "Tuesday" else "Selasa", 0L),
-                Triple("Rab", if (isEn) "Wednesday" else "Rabu", 450000L),
-                Triple("Kam", if (isEn) "Thursday" else "Kamis", 0L),
-                Triple("Jum", if (isEn) "Friday" else "Jumat", 180000L),
-                Triple("Sab", if (isEn) "Saturday" else "Sabtu", 120000L),
-                Triple("Min", if (isEn) "Sunday" else "Minggu", 150000L)
-            )
-        }
-        2 -> {
-            // Yearly: Q1, Q2, Q3, Q4
-            listOf(
-                Triple("Q1", if (isEn) "Quarter 1 (Jan–Mar)" else "Kuartal 1 (Jan–Mar)", 1200000L),
-                Triple("Q2", if (isEn) "Quarter 2 (Apr–Jun)" else "Kuartal 2 (Apr–Jun)", 1850000L),
-                Triple("Q3", if (isEn) "Quarter 3 (Jul–Sep)" else "Kuartal 3 (Jul–Sep)", 1600000L),
-                Triple("Q4", if (isEn) "Quarter 4 (Oct–Dec)" else "Kuartal 4 (Okt–Des)", currentExpense)
-            )
-        }
-        else -> {
-            // Monthly: Jun, Jul, Agu, Sep, Okt, Nov
-            listOf(
-                Triple("Jun", if (isEn) "June" else "Juni", 320000L),
-                Triple("Jul", if (isEn) "July" else "Juli", 550000L),
-                Triple("Agu", if (isEn) "August" else "Agustus", 410000L),
-                Triple("Sep", if (isEn) "September" else "September", 630000L),
-                Triple("Okt", if (isEn) "October" else "Oktober", 700000L),
-                Triple("Nov", if (isEn) "November" else "November", currentExpense)
-            )
+    // Generate bars dynamically from allTransactions
+    val barsData: List<Triple<String, String, Long>> = remember(
+        periodTab,
+        allTransactions,
+        selectedYear,
+        selectedMonth,
+        weekWindow,
+        isEn
+    ) {
+        when (periodTab) {
+            0 -> buildWeeklyChartBars(allTransactions, weekWindow, isEn)
+            2 -> buildYearlyChartBars(allTransactions, selectedYear, isEn)
+            else -> buildMonthlyChartBars(allTransactions, selectedYear, selectedMonth, isEn)
         }
     }
 
@@ -1809,7 +2074,7 @@ private fun formatShortRupiah(amount: Long): String {
     return when {
         amount >= 1000000L -> {
             val millions = amount / 1000000.0
-            if (millions % 1.0 == 0.0) "Rp ${millions.toInt()} Jt" else "Rp ${String.format("%.1f", millions)} Jt"
+            if (millions % 1.0 == 0.0) "Rp ${millions.toInt()} Jt" else "Rp ${String.format(Locale.US, "%.1f", millions)} Jt"
         }
         amount >= 1000L -> "Rp ${amount / 1000} Rb"
         amount > 0 -> "Rp $amount"

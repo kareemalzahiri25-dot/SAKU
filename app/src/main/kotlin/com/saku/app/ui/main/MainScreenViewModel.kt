@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-class MainScreenViewModel(dataRepository: DataRepository = DefaultDataRepository.getInstance()) : ViewModel() {
+class MainScreenViewModel(private val dataRepository: DataRepository = DefaultDataRepository.getInstance()) : ViewModel() {
     val uiState: StateFlow<MainScreenUiState> =
         dataRepository.dashboardData
             .map<DashboardSummary, MainScreenUiState>(MainScreenUiState::Success)

@@ -48,9 +48,14 @@ class AppPreferences private constructor(context: Context) {
     val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
 
     private val _isBiometricEnabled = MutableStateFlow(
-        prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true)
+        prefs.getBoolean(KEY_BIOMETRIC_ENABLED, false)
     )
     val isBiometricEnabled: StateFlow<Boolean> = _isBiometricEnabled.asStateFlow()
+
+    // In-memory per-process session flag: starts false on cold start so biometric prompts once on launch,
+    // and stays true while the process remains alive across background/foreground transitions.
+    private val _isBiometricSessionUnlocked = MutableStateFlow(false)
+    val isBiometricSessionUnlocked: StateFlow<Boolean> = _isBiometricSessionUnlocked.asStateFlow()
 
     private val _isNotificationEnabled = MutableStateFlow(
         prefs.getBoolean(KEY_NOTIFICATION_ENABLED, true)
@@ -68,9 +73,14 @@ class AppPreferences private constructor(context: Context) {
     val userEmail: StateFlow<String> = _userEmail.asStateFlow()
 
     private val _geminiApiKey = MutableStateFlow(
-        prefs.getString(KEY_GEMINI_API_KEY, "AIzaSyD-a89XkL9102mNqZw53x9Q") ?: "AIzaSyD-a89XkL9102mNqZw53x9Q"
+        sanitizeStoredApiKey(prefs.getString(KEY_GEMINI_API_KEY, "") ?: "")
     )
     val geminiApiKey: StateFlow<String> = _geminiApiKey.asStateFlow()
+
+    private val _isGeminiApiVerified = MutableStateFlow(
+        _geminiApiKey.value.isNotBlank() && prefs.getBoolean(KEY_GEMINI_API_VERIFIED, false)
+    )
+    val isGeminiApiVerified: StateFlow<Boolean> = _isGeminiApiVerified.asStateFlow()
 
     private val _isLoggedIn = MutableStateFlow(
         prefs.getBoolean(KEY_IS_LOGGED_IN, true)
@@ -97,24 +107,65 @@ class AppPreferences private constructor(context: Context) {
         prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
     }
 
+    fun setBiometricSessionUnlocked(unlocked: Boolean) {
+        _isBiometricSessionUnlocked.value = unlocked
+    }
+
     fun setNotificationEnabled(enabled: Boolean) {
         _isNotificationEnabled.value = enabled
         prefs.edit().putBoolean(KEY_NOTIFICATION_ENABLED, enabled).apply()
     }
 
-    fun setUserProfile(name: String, email: String, apiKey: String) {
+    fun setUserIdentity(name: String, email: String) {
         _userName.value = name
         _userEmail.value = email
-        _geminiApiKey.value = apiKey
         prefs.edit()
             .putString(KEY_USER_NAME, name)
             .putString(KEY_USER_EMAIL, email)
-            .putString(KEY_GEMINI_API_KEY, apiKey)
             .apply()
+    }
+
+    fun setUserProfile(name: String, email: String, apiKey: String, isVerified: Boolean = _isGeminiApiVerified.value) {
+        val trimmedKey = apiKey.trim()
+        val verifiedFlag = trimmedKey.isNotBlank() && isVerified
+        _userName.value = name
+        _userEmail.value = email
+        _geminiApiKey.value = trimmedKey
+        _isGeminiApiVerified.value = verifiedFlag
+        prefs.edit()
+            .putString(KEY_USER_NAME, name)
+            .putString(KEY_USER_EMAIL, email)
+            .putString(KEY_GEMINI_API_KEY, trimmedKey)
+            .putBoolean(KEY_GEMINI_API_VERIFIED, verifiedFlag)
+            .apply()
+    }
+
+    fun setGeminiApiKey(apiKey: String, isVerified: Boolean = false) {
+        val trimmedKey = apiKey.trim()
+        val verifiedFlag = trimmedKey.isNotBlank() && isVerified
+        _geminiApiKey.value = trimmedKey
+        _isGeminiApiVerified.value = verifiedFlag
+        prefs.edit()
+            .putString(KEY_GEMINI_API_KEY, trimmedKey)
+            .putBoolean(KEY_GEMINI_API_VERIFIED, verifiedFlag)
+            .apply()
+    }
+
+    fun setGeminiApiVerified(verified: Boolean) {
+        val effective = verified && _geminiApiKey.value.isNotBlank()
+        _isGeminiApiVerified.value = effective
+        prefs.edit().putBoolean(KEY_GEMINI_API_VERIFIED, effective).apply()
+    }
+
+    fun isDatabaseSeeded(): Boolean = prefs.getBoolean(KEY_DB_SEEDED, false)
+
+    fun markDatabaseSeeded() {
+        prefs.edit().putBoolean(KEY_DB_SEEDED, true).apply()
     }
 
     fun setLoggedIn(loggedIn: Boolean) {
         _isLoggedIn.value = loggedIn
+        _isBiometricSessionUnlocked.value = loggedIn
         prefs.edit().putBoolean(KEY_IS_LOGGED_IN, loggedIn).apply()
     }
 
@@ -132,8 +183,15 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_USER_NAME = "key_user_name"
         private const val KEY_USER_EMAIL = "key_user_email"
         private const val KEY_GEMINI_API_KEY = "key_gemini_api_key"
+        private const val KEY_GEMINI_API_VERIFIED = "key_gemini_api_verified"
+        private const val KEY_DB_SEEDED = "key_db_seeded"
         private const val KEY_IS_LOGGED_IN = "key_is_logged_in"
         private const val KEY_PROFILE_IMAGE_PATH = "key_profile_image_path"
+        private const val LEGACY_DUMMY_KEY = "AIzaSyD-a89XkL9102mNqZw53x9Q"
+
+        private fun sanitizeStoredApiKey(stored: String): String {
+            return if (stored == LEGACY_DUMMY_KEY) "" else stored
+        }
 
         @Volatile
         private var INSTANCE: AppPreferences? = null

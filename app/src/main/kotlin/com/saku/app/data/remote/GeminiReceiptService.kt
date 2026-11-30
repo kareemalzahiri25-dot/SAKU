@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.saku.app.data.CategoryType
+import com.saku.app.util.SakuDateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -18,6 +19,7 @@ data class GeminiReceiptResult(
     val merchant: String,
     val amount: Long,
     val date: String,
+    val timestampMillis: Long,
     val notes: String,
     val suggestedPocket: String?,
     val categoryType: CategoryType
@@ -150,7 +152,8 @@ object GeminiReceiptService {
             Return ONLY a JSON object with these exact keys:
             - "merchant": string (store/merchant name, e.g. "Superindo", "Alfamart")
             - "amount": integer (grand total amount in IDR without dots, commas, or currency symbols; 0 if unreadable)
-            - "date": string (transaction date & time if visible, e.g. "21 Nov 2026, 14:30", or "" if not visible)
+            - "isoDate": string (transaction date & time in "yyyy-MM-dd HH:mm" or "yyyy-MM-dd" format if visible, or "" if not visible)
+            - "date": string (human-readable date & time e.g. "21 Nov 2026, 14:30", or "" if not visible)
             - "notes": string (brief summary of main purchased items in $languageHint, max 80 chars)
             - "category": string, MUST be one of: "FOOD", "TRANSPORT", "ENTERTAINMENT", "INCOME", "GENERAL"
             - "pocket": string, pick the best matching pocket from: [$pocketsList]
@@ -176,10 +179,11 @@ object GeminiReceiptService {
             .put("generationConfig", generationConfig)
     }
 
-    private fun parseScanResponse(
+    internal fun parseScanResponse(
         responseBody: String,
         availablePockets: List<String>,
-        isEn: Boolean
+        isEn: Boolean,
+        fallbackMillis: Long = System.currentTimeMillis()
     ): GeminiReceiptResult? {
         return try {
             val root = JSONObject(responseBody)
@@ -205,8 +209,15 @@ object GeminiReceiptService {
             val merchant = json.optString("merchant", "").trim()
                 .ifBlank { if (isEn) "Scanned Receipt" else "Struk Belanja" }
             val amount = json.optLong("amount", 0L).coerceAtLeast(0L)
-            val date = json.optString("date", "").trim()
-                .ifBlank { if (isEn) "Today" else "Hari ini" }
+            val nowMillis = fallbackMillis
+            val isoDateRaw = json.optString("isoDate", "").trim()
+            val dateRaw = json.optString("date", "").trim()
+            val timestampMillis = when {
+                isoDateRaw.isNotBlank() -> SakuDateUtils.parseDateTextToMillis(isoDateRaw, nowMillis)
+                dateRaw.isNotBlank() -> SakuDateUtils.parseDateTextToMillis(dateRaw, nowMillis)
+                else -> nowMillis
+            }
+            val date = SakuDateUtils.formatTimestamp(timestampMillis, isEn)
             val notes = json.optString("notes", "").trim()
             val categoryStr = json.optString("category", "GENERAL").uppercase()
             val categoryType = runCatching { CategoryType.valueOf(categoryStr) }
@@ -220,6 +231,7 @@ object GeminiReceiptService {
                 merchant = merchant,
                 amount = amount,
                 date = date,
+                timestampMillis = timestampMillis,
                 notes = notes,
                 suggestedPocket = matchedPocket,
                 categoryType = categoryType

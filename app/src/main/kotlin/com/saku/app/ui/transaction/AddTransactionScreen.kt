@@ -85,6 +85,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.saku.app.data.AssetClass
+import com.saku.app.data.AssetItem
 import com.saku.app.data.CategoryType
 import com.saku.app.data.DataRepository
 import com.saku.app.data.DefaultDataRepository
@@ -93,6 +95,8 @@ import com.saku.app.data.PocketDetailItem
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.localizePocketName
+import com.saku.app.data.ocr.LocalOcrResult
+import com.saku.app.data.ocr.LocalReceiptOcrService
 import com.saku.app.data.preference.AppPreferences
 import com.saku.app.data.remote.GeminiReceiptService
 import com.saku.app.data.remote.GeminiResult
@@ -111,26 +115,16 @@ import com.saku.app.ui.theme.SakuExpenseRed
 import com.saku.app.ui.theme.SakuExpenseTag
 import com.saku.app.ui.theme.SakuIcons
 import com.saku.app.ui.theme.SakuIncomeGreen
+import com.saku.app.util.BudgetNotificationHelper
 import com.saku.app.util.ImageUtils
+import com.saku.app.util.SakuDateUtils
 import kotlinx.coroutines.launch
-import java.util.Calendar
 
 private val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
-private val monthShortId = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
-private val monthShortEn = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 private const val MAX_AMOUNT_DIGITS = 12
 private const val MAX_AMOUNT_VALUE = 999_999_999_999L
 
-private fun currentFormattedDateTime(isEn: Boolean): String {
-    val cal = Calendar.getInstance()
-    val day = cal.get(Calendar.DAY_OF_MONTH)
-    val monthIndex = cal.get(Calendar.MONTH).coerceIn(0, 11)
-    val month = if (isEn) monthShortEn[monthIndex] else monthShortId[monthIndex]
-    val year = cal.get(Calendar.YEAR)
-    val hour = cal.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')
-    val minute = cal.get(Calendar.MINUTE).toString().padStart(2, '0')
-    return "$day $month $year, $hour:$minute"
-}
+private fun currentFormattedDateTime(isEn: Boolean): String = SakuDateUtils.currentFormattedDateTime(isEn)
 
 internal fun parseSafeAmount(input: String, fallback: Long): Long {
     val digits = input.filter { it.isDigit() }
@@ -214,6 +208,9 @@ private data class PendingOverbudgetSave(
     val dateText: String,
     val notes: String,
     val method: String,
+    val timestampMillis: Long,
+    val assetId: String,
+    val receiptImagePath: String?,
     val pocketLimit: Long,
     val projectedSpent: Long
 )
@@ -236,7 +233,16 @@ fun AddTransactionScreen(
     var modeTab by remember(initialTab) { mutableIntStateOf(initialTab) }
     var ocrEngine by remember { mutableIntStateOf(0) } // 0 = Lokal, 1 = Gemini AI
 
-    val pocketsData by dataRepository.pocketsData.collectAsState()
+    val context = LocalContext.current
+    val resolvedRepository = remember(dataRepository, context) {
+        if (dataRepository === DefaultDataRepository.getInstance()) {
+            DefaultDataRepository.getInstance(context)
+        } else {
+            dataRepository
+        }
+    }
+    val pocketsData by resolvedRepository.pocketsData.collectAsState()
+    val assetsData by resolvedRepository.assetsData.collectAsState()
     val availablePocketNames = remember(pocketsData) {
         pocketsData.pockets.map { it.name }.distinct().ifEmpty { listOf("Kebutuhan Pokok") }
     }
@@ -246,6 +252,21 @@ fun AddTransactionScreen(
             .map { it.name }
         (listOf("Kas Likuid") + savingTargets).distinct()
     }
+    val availableAssets = remember(assetsData) {
+        assetsData.assets.filter {
+            it.includeInBalance ||
+                it.isLiquid ||
+                it.assetClass == AssetClass.CASH ||
+                it.assetClass == AssetClass.CASH_RESERVE
+        }.ifEmpty { assetsData.assets }
+    }
+    val defaultAssetId = remember(availableAssets) {
+        availableAssets.firstOrNull { it.includeInBalance && it.assetClass == AssetClass.CASH }?.id
+            ?: availableAssets.firstOrNull { it.includeInBalance }?.id
+            ?: availableAssets.firstOrNull { it.assetClass == AssetClass.CASH }?.id
+            ?: availableAssets.firstOrNull()?.id
+            ?: ""
+    }
 
     // Manual input states
     var isExpense by remember { mutableStateOf(true) }
@@ -254,20 +275,25 @@ fun AddTransactionScreen(
         mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok")
     }
     var manualIncomeDestination by remember { mutableStateOf("Kas Likuid") }
+    var manualAssetId by remember { mutableStateOf(defaultAssetId) }
     var manualNote by remember { mutableStateOf("") }
     var manualDate by remember(isEn) { mutableStateOf(currentFormattedDateTime(isEn)) }
+    var manualTimestampMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     // OCR states
     var ocrPocket by remember {
         mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok")
     }
+    var ocrIncomeDestination by remember { mutableStateOf("Kas Likuid") }
+    var ocrAssetId by remember { mutableStateOf(defaultAssetId) }
     var ocrAmount by remember { mutableLongStateOf(0L) }
     var ocrMerchant by remember { mutableStateOf("") }
     var ocrDate by remember(isEn) { mutableStateOf(currentFormattedDateTime(isEn)) }
+    var ocrTimestampMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var ocrNotes by remember { mutableStateOf("") }
     var ocrCategoryType by remember { mutableStateOf(CategoryType.FOOD) }
-    var isScanningWithGemini by remember { mutableStateOf(false) }
-    var geminiScanError by remember { mutableStateOf<String?>(null) }
+    var isScanningReceipt by remember { mutableStateOf(false) }
+    var scanErrorMessage by remember { mutableStateOf<String?>(null) }
     var pendingOverbudgetSave by remember { mutableStateOf<PendingOverbudgetSave?>(null) }
 
     LaunchedEffect(availablePocketNames) {
@@ -282,19 +308,71 @@ fun AddTransactionScreen(
         if (manualIncomeDestination !in availableIncomeDestinations) {
             manualIncomeDestination = availableIncomeDestinations.first()
         }
+        if (ocrIncomeDestination !in availableIncomeDestinations) {
+            ocrIncomeDestination = availableIncomeDestinations.first()
+        }
+    }
+    LaunchedEffect(availableAssets) {
+        val assetIds = availableAssets.map { it.id }
+        if (manualAssetId !in assetIds) {
+            manualAssetId = defaultAssetId
+        }
+        if (ocrAssetId !in assetIds) {
+            ocrAssetId = defaultAssetId
+        }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val appPreferences = remember { AppPreferences.getInstance(context) }
     val savedGeminiApiKey by appPreferences.geminiApiKey.collectAsState()
     val hasGeminiKey = savedGeminiApiKey.isNotBlank()
 
+    fun analyzeReceiptLocally(uri: Uri) {
+        if (isScanningReceipt) return
+        isScanningReceipt = true
+        scanErrorMessage = null
+        scope.launch {
+            when (
+                val result = LocalReceiptOcrService.scanReceipt(
+                    context = context,
+                    imageUri = uri,
+                    availablePockets = availablePocketNames,
+                    isEn = isEn
+                )
+            ) {
+                is LocalOcrResult.Success -> {
+                    val data = result.data
+                    if (data.amount > 0L) ocrAmount = data.amount
+                    if (data.merchant.isNotBlank()) ocrMerchant = data.merchant
+                    ocrDate = data.date
+                    ocrTimestampMillis = data.timestampMillis
+                    ocrNotes = data.notes
+                    ocrCategoryType = data.categoryType
+                    data.suggestedPocket?.let { ocrPocket = it }
+                    snackbarHostState.showSnackbar(
+                        if (isEn) {
+                            if (data.amount > 0L) "Receipt scanned with Local OCR"
+                            else "Text extracted; please verify transaction amount"
+                        } else {
+                            if (data.amount > 0L) "Struk berhasil dipindai dengan OCR Lokal"
+                            else "Teks struk terbaca; silakan periksa nominal transaksi"
+                        }
+                    )
+                }
+                is LocalOcrResult.Error -> {
+                    scanErrorMessage = result.message
+                    snackbarHostState.showSnackbar(result.message)
+                }
+            }
+            isScanningReceipt = false
+        }
+    }
+
     fun analyzeReceiptWithGemini(uri: Uri) {
-        if (isScanningWithGemini) return
-        isScanningWithGemini = true
-        geminiScanError = null
+        if (isScanningReceipt) return
+        isScanningReceipt = true
+        scanErrorMessage = null
         scope.launch {
             when (
                 val result = GeminiReceiptService.scanReceipt(
@@ -309,23 +387,60 @@ fun AddTransactionScreen(
                     val data = result.data
                     ocrAmount = data.amount
                     ocrMerchant = data.merchant
-                    if (data.date.isNotBlank()) ocrDate = data.date
+                    ocrDate = data.date
+                    ocrTimestampMillis = data.timestampMillis
                     ocrNotes = data.notes.ifBlank {
                         if (isEn) "Scanned via Gemini Vision AI" else "Dipindai dengan Gemini Vision AI"
                     }
                     ocrCategoryType = data.categoryType
-                    data.suggestedPocket?.let { ocrPocket = it }
+                    if (data.categoryType != CategoryType.INCOME) {
+                        data.suggestedPocket?.let { ocrPocket = it }
+                    }
                     snackbarHostState.showSnackbar(
                         if (isEn) "Receipt analyzed with Gemini AI" else "Struk berhasil dianalisis Gemini AI"
                     )
                 }
                 is GeminiResult.Error -> {
-                    geminiScanError = result.message
+                    scanErrorMessage = result.message
                     snackbarHostState.showSnackbar(result.message)
                 }
             }
-            isScanningWithGemini = false
+            isScanningReceipt = false
         }
+    }
+
+    fun saveAndNotifyBudget(
+        title: String,
+        amount: Long,
+        txIsExpense: Boolean,
+        categoryType: CategoryType,
+        pocketName: String,
+        dateText: String,
+        notes: String,
+        method: String,
+        timestampMillis: Long,
+        assetId: String,
+        receiptImagePath: String?
+    ) {
+        resolvedRepository.recordTransaction(
+            title = title,
+            amount = amount,
+            isExpense = txIsExpense,
+            categoryType = categoryType,
+            pocketName = pocketName,
+            dateText = dateText,
+            notes = notes,
+            method = method,
+            timestampMillis = timestampMillis,
+            assetId = assetId,
+            receiptImagePath = receiptImagePath
+        )
+        if (txIsExpense) {
+            val updatedPocket = resolvedRepository.pocketsData.value.pockets
+                .find { it.name.equals(pocketName, ignoreCase = true) }
+            BudgetNotificationHelper.notifyIfBudgetThresholdReached(context, updatedPocket, isEn)
+        }
+        onNavigateBack()
     }
 
     fun submitTransactionWithOverbudgetCheck(
@@ -336,8 +451,12 @@ fun AddTransactionScreen(
         pocketName: String,
         dateText: String,
         notes: String,
-        method: String
+        method: String,
+        timestampMillis: Long,
+        assetId: String,
+        proofUri: Uri?
     ) {
+        val savedReceiptPath = proofUri?.let { ImageUtils.saveReceiptImageFromUri(context, it) }
         if (txIsExpense) {
             val targetPocket = pocketsData.pockets.find { it.name.equals(pocketName, ignoreCase = true) }
             if (targetPocket != null && targetPocket.limit > 0L && (targetPocket.spent + amount) > targetPocket.limit) {
@@ -350,23 +469,28 @@ fun AddTransactionScreen(
                     dateText = dateText,
                     notes = notes,
                     method = method,
+                    timestampMillis = timestampMillis,
+                    assetId = assetId,
+                    receiptImagePath = savedReceiptPath,
                     pocketLimit = targetPocket.limit,
                     projectedSpent = targetPocket.spent + amount
                 )
                 return
             }
         }
-        dataRepository.addTransaction(
+        saveAndNotifyBudget(
             title = title,
             amount = amount,
-            isExpense = txIsExpense,
+            txIsExpense = txIsExpense,
             categoryType = categoryType,
             pocketName = pocketName,
             dateText = dateText,
             notes = notes,
-            method = method
+            method = method,
+            timestampMillis = timestampMillis,
+            assetId = assetId,
+            receiptImagePath = savedReceiptPath
         )
-        onNavigateBack()
     }
 
     // Camera & gallery photo states (0 = Scan Struk tab, 1 = Manual proof attachment)
@@ -385,12 +509,7 @@ fun AddTransactionScreen(
                 if (ocrEngine == 1) {
                     analyzeReceiptWithGemini(uri)
                 } else {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            if (isEn) "Receipt photo captured. Review details below."
-                            else "Foto struk diambil. Lengkapi rincian transaksi di bawah."
-                        )
-                    }
+                    analyzeReceiptLocally(uri)
                 }
             } else {
                 manualProofUri = uri
@@ -429,12 +548,7 @@ fun AddTransactionScreen(
                 if (ocrEngine == 1) {
                     analyzeReceiptWithGemini(uri)
                 } else {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            if (isEn) "Receipt image selected. Fill in details below."
-                            else "Gambar struk dipilih. Lengkapi detail di bawah."
-                        )
-                    }
+                    analyzeReceiptLocally(uri)
                 }
             } else {
                 manualProofUri = uri
@@ -522,24 +636,30 @@ fun AddTransactionScreen(
                             .background(sakuColors.pillBg)
                             .clickable {
                                 val defaultPocket = availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok"
+                                val nowMillis = System.currentTimeMillis()
                                 if (modeTab == 0) {
                                     capturedReceiptUri = null
                                     ocrAmount = 0L
                                     ocrMerchant = ""
                                     ocrNotes = ""
                                     ocrPocket = defaultPocket
-                                    ocrDate = currentFormattedDateTime(isEn)
+                                    ocrIncomeDestination = availableIncomeDestinations.firstOrNull() ?: "Kas Likuid"
+                                    ocrAssetId = defaultAssetId
+                                    ocrTimestampMillis = nowMillis
+                                    ocrDate = SakuDateUtils.formatTimestamp(nowMillis, isEn)
                                     ocrCategoryType = CategoryType.FOOD
-                                    geminiScanError = null
-                                    isScanningWithGemini = false
+                                    scanErrorMessage = null
+                                    isScanningReceipt = false
                                 } else {
                                     isExpense = true
                                     manualAmount = 0L
                                     manualNote = ""
                                     manualPocket = defaultPocket
                                     manualIncomeDestination = availableIncomeDestinations.firstOrNull() ?: "Kas Likuid"
+                                    manualAssetId = defaultAssetId
                                     manualProofUri = null
-                                    manualDate = currentFormattedDateTime(isEn)
+                                    manualTimestampMillis = nowMillis
+                                    manualDate = SakuDateUtils.formatTimestamp(nowMillis, isEn)
                                 }
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
@@ -605,8 +725,10 @@ fun AddTransactionScreen(
                             capturedBitmap = capturedReceiptBitmap,
                             onSelectEngine = { selected ->
                                 ocrEngine = selected
-                                if (selected == 1) {
-                                    capturedReceiptUri?.let { analyzeReceiptWithGemini(it) }
+                                scanErrorMessage = null
+                                capturedReceiptUri?.let { uri ->
+                                    if (selected == 1) analyzeReceiptWithGemini(uri)
+                                    else analyzeReceiptLocally(uri)
                                 }
                             },
                             onSetupApiClick = onNavigateToEditApi,
@@ -636,7 +758,11 @@ fun AddTransactionScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = if (isEn) "Expense Amount (Rp)" else "Nominal Pengeluaran (Rp)",
+                                            text = if (ocrCategoryType == CategoryType.INCOME) {
+                                                if (isEn) "Income Amount (Rp)" else "Nominal Pemasukan (Rp)"
+                                            } else {
+                                                if (isEn) "Expense Amount (Rp)" else "Nominal Pengeluaran (Rp)"
+                                            },
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = sakuColors.textDark,
@@ -683,7 +809,7 @@ fun AddTransactionScreen(
                                 )
                             }
 
-                            if (isScanningWithGemini) {
+                            if (isScanningReceipt) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -698,12 +824,16 @@ fun AddTransactionScreen(
                                         color = sakuColors.title
                                     )
                                     Text(
-                                        text = if (isEn) "Extracting receipt details with Gemini AI..." else "Mengekstrak detail struk dengan Gemini AI...",
+                                        text = if (ocrEngine == 1) {
+                                            if (isEn) "Extracting receipt details with Gemini AI..." else "Mengekstrak detail struk dengan Gemini AI..."
+                                        } else {
+                                            if (isEn) "Scanning receipt text offline (ML Kit)..." else "Memindai teks struk secara lokal (ML Kit)..."
+                                        },
                                         fontSize = 12.sp,
                                         color = sakuColors.textDark
                                     )
                                 }
-                            } else if (geminiScanError != null && ocrEngine == 1) {
+                            } else if (scanErrorMessage != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -714,7 +844,7 @@ fun AddTransactionScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = geminiScanError.orEmpty(),
+                                        text = scanErrorMessage.orEmpty(),
                                         fontSize = 12.sp,
                                         color = sakuColors.logoutText,
                                         modifier = Modifier.weight(1f)
@@ -726,7 +856,10 @@ fun AddTransactionScreen(
                                                 .heightIn(min = 44.dp)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable {
-                                                    capturedReceiptUri?.let { analyzeReceiptWithGemini(it) }
+                                                    capturedReceiptUri?.let { uri ->
+                                                        if (ocrEngine == 1) analyzeReceiptWithGemini(uri)
+                                                        else analyzeReceiptLocally(uri)
+                                                    }
                                                 }
                                                 .padding(horizontal = 10.dp),
                                             contentAlignment = Alignment.Center
@@ -744,14 +877,37 @@ fun AddTransactionScreen(
 
                             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
 
-                            // Pos Kantong Anggaran
-                            PocketSelectorSection(
-                                label = "${strings.selectPocketLabel}:",
-                                pockets = availablePocketNames,
-                                selectedPocket = ocrPocket,
-                                onSelectPocket = { ocrPocket = it },
-                                localizeName = { strings.localizePocketName(it) }
-                            )
+                            // Pos Kantong Anggaran atau Tujuan Pemasukan
+                            if (ocrCategoryType == CategoryType.INCOME) {
+                                PocketSelectorSection(
+                                    label = if (isEn) "Deposit to Fund Source:" else "Masuk ke Sumber Dana:",
+                                    pockets = availableIncomeDestinations,
+                                    selectedPocket = ocrIncomeDestination,
+                                    onSelectPocket = { ocrIncomeDestination = it },
+                                    localizeName = { strings.localizePocketName(it) }
+                                )
+                            } else {
+                                PocketSelectorSection(
+                                    label = "${strings.selectPocketLabel}:",
+                                    pockets = availablePocketNames,
+                                    selectedPocket = ocrPocket,
+                                    onSelectPocket = { ocrPocket = it },
+                                    localizeName = { strings.localizePocketName(it) }
+                                )
+                            }
+
+                            if (availableAssets.isNotEmpty()) {
+                                AssetAccountSelectorSection(
+                                    label = if (ocrCategoryType == CategoryType.INCOME) {
+                                        if (isEn) "Target Cash / Bank Asset:" else "Masuk ke Akun Aset:"
+                                    } else {
+                                        if (isEn) "Source Cash / Bank Asset:" else "Sumber Dana Aset:"
+                                    },
+                                    assets = availableAssets,
+                                    selectedAssetId = ocrAssetId,
+                                    onSelectAsset = { ocrAssetId = it }
+                                )
+                            }
 
                             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
 
@@ -799,7 +955,10 @@ fun AddTransactionScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 OutlinedTextField(
                                     value = ocrDate,
-                                    onValueChange = { ocrDate = it },
+                                    onValueChange = { nextDate ->
+                                        ocrDate = nextDate
+                                        ocrTimestampMillis = SakuDateUtils.parseDateTextToMillis(nextDate, ocrTimestampMillis)
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     placeholder = {
@@ -859,23 +1018,34 @@ fun AddTransactionScreen(
                                         )
                                     }
                                 } else {
+                                    val isScanExpense = ocrCategoryType != CategoryType.INCOME
+                                    val resolvedPocket = if (isScanExpense) ocrPocket else ocrIncomeDestination
                                     val resolvedTitle = ocrMerchant.trim().ifBlank {
-                                        if (isEn) "Receipt Expense" else "Transaksi Struk"
+                                        if (isScanExpense) {
+                                            if (isEn) "Receipt Expense" else "Transaksi Struk"
+                                        } else {
+                                            if (isEn) "Scanned Income" else "Pemasukan Struk"
+                                        }
                                     }
                                     val methodText = if (ocrEngine == 1) {
                                         "Gemini Vision AI"
                                     } else {
-                                        if (isEn) "Local Receipt Photo" else "Foto Struk (Lokal)"
+                                        if (isEn) "Local OCR (ML Kit)" else "OCR Lokal (ML Kit)"
                                     }
+                                    val finalDateText = ocrDate.ifBlank { currentFormattedDateTime(isEn) }
+                                    val finalMillis = SakuDateUtils.parseDateTextToMillis(finalDateText, ocrTimestampMillis)
                                     submitTransactionWithOverbudgetCheck(
                                         title = resolvedTitle,
                                         amount = ocrAmount,
-                                        txIsExpense = ocrCategoryType != CategoryType.INCOME,
+                                        txIsExpense = isScanExpense,
                                         categoryType = ocrCategoryType,
-                                        pocketName = ocrPocket,
-                                        dateText = ocrDate.ifBlank { currentFormattedDateTime(isEn) },
+                                        pocketName = resolvedPocket,
+                                        dateText = finalDateText,
                                         notes = ocrNotes.trim(),
-                                        method = methodText
+                                        method = methodText,
+                                        timestampMillis = finalMillis,
+                                        assetId = ocrAssetId,
+                                        proofUri = capturedReceiptUri
                                     )
                                 }
                             }
@@ -939,6 +1109,19 @@ fun AddTransactionScreen(
                                 )
                             }
 
+                            if (availableAssets.isNotEmpty()) {
+                                AssetAccountSelectorSection(
+                                    label = if (isExpense) {
+                                        if (isEn) "Source Cash / Bank Asset:" else "Sumber Dana Aset:"
+                                    } else {
+                                        if (isEn) "Target Cash / Bank Asset:" else "Masuk ke Akun Aset:"
+                                    },
+                                    assets = availableAssets,
+                                    selectedAssetId = manualAssetId,
+                                    onSelectAsset = { manualAssetId = it }
+                                )
+                            }
+
                             Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
 
                             // Editable Tanggal & Waktu
@@ -952,7 +1135,10 @@ fun AddTransactionScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 OutlinedTextField(
                                     value = manualDate,
-                                    onValueChange = { manualDate = it },
+                                    onValueChange = { nextDate ->
+                                        manualDate = nextDate
+                                        manualTimestampMillis = SakuDateUtils.parseDateTextToMillis(nextDate, manualTimestampMillis)
+                                    },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     placeholder = {
@@ -1043,15 +1229,20 @@ fun AddTransactionScreen(
                                             if (isEn) "Manual Income" else "Pemasukan Manual"
                                         }
                                     }
+                                    val finalDateText = manualDate.ifBlank { currentFormattedDateTime(isEn) }
+                                    val finalMillis = SakuDateUtils.parseDateTextToMillis(finalDateText, manualTimestampMillis)
                                     submitTransactionWithOverbudgetCheck(
                                         title = resolvedTitle,
                                         amount = manualAmount,
                                         txIsExpense = isExpense,
                                         categoryType = catType,
                                         pocketName = targetPocket,
-                                        dateText = manualDate.ifBlank { currentFormattedDateTime(isEn) },
+                                        dateText = finalDateText,
                                         notes = manualNote.trim(),
-                                        method = if (isEn) "Manual Input" else "Input Manual"
+                                        method = if (isEn) "Manual Input" else "Input Manual",
+                                        timestampMillis = finalMillis,
+                                        assetId = manualAssetId,
+                                        proofUri = manualProofUri
                                     )
                                 }
                             }
@@ -1095,17 +1286,19 @@ fun AddTransactionScreen(
                 TextButton(
                     onClick = {
                         pendingOverbudgetSave = null
-                        dataRepository.addTransaction(
+                        saveAndNotifyBudget(
                             title = pending.title,
                             amount = pending.amount,
-                            isExpense = pending.isExpense,
+                            txIsExpense = pending.isExpense,
                             categoryType = pending.categoryType,
                             pocketName = pending.pocketName,
                             dateText = pending.dateText,
                             notes = pending.notes,
-                            method = pending.method
+                            method = pending.method,
+                            timestampMillis = pending.timestampMillis,
+                            assetId = pending.assetId,
+                            receiptImagePath = pending.receiptImagePath
                         )
-                        onNavigateBack()
                     }
                 ) {
                     Text(
@@ -1290,9 +1483,9 @@ private fun UnifiedReceiptScannerCard(
                             "Gemini Vision AI akan mengekstrak nominal, merchant, dan tanggal otomatis."
                         }
                         else -> if (isEn) {
-                            "Local mode: attach a receipt photo and complete details quickly below."
+                            "Local mode (ML Kit): scan a receipt offline or fill details quickly below."
                         } else {
-                            "Mode lokal: lampirkan foto struk lalu isi rincian cepat di bawah."
+                            "Mode lokal (ML Kit): pindai struk secara offline tanpa internet."
                         }
                     },
                     fontSize = 12.sp,
@@ -1805,7 +1998,8 @@ private fun CategorySelectorRow(
         CategoryType.FOOD to (if (isEn) "Food" else "Makan"),
         CategoryType.TRANSPORT to "Transport",
         CategoryType.ENTERTAINMENT to (if (isEn) "Leisure" else "Hiburan"),
-        CategoryType.GENERAL to (if (isEn) "General" else "Umum")
+        CategoryType.GENERAL to (if (isEn) "General" else "Umum"),
+        CategoryType.INCOME to (if (isEn) "Income" else "Pemasukan")
     )
     Column {
         Text(
@@ -1987,6 +2181,65 @@ private fun PocketSelectorSection(
                         fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSelected) sakuColors.chipActiveText else sakuColors.chipInactiveText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AssetAccountSelectorSection(
+    label: String,
+    assets: List<AssetItem>,
+    selectedAssetId: String,
+    onSelectAsset: (String) -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = sakuColors.textDark
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            assets.forEach { asset ->
+                val isSelected = selectedAssetId == asset.id
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) sakuColors.pillBg else sakuColors.trackBg)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) sakuColors.title else sakuColors.border,
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectAsset(asset.id) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.forAssetClass(asset.assetClass)),
+                        contentDescription = null,
+                        tint = if (isSelected) sakuColors.pillText else sakuColors.textSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "${asset.name} (${formatRupiah(asset.amount)})",
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) sakuColors.pillText else sakuColors.textDark,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

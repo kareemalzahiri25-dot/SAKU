@@ -69,6 +69,8 @@ object SakuIcons {
     val Check = R.drawable.ic_saku_check
     val Share = R.drawable.ic_saku_action_share
     val Notification = R.drawable.ic_saku_notification
+    val Theme = R.drawable.ic_saku_theme_moon
+    val Language = R.drawable.ic_saku_language
 
     /**
      * Resolusi Ikon Kategori Transaksi
