@@ -23,16 +23,16 @@ data object Reports : NavKey
 
 @Serializable
 data class TransactionDetail(
-    val id: String = "t1",
-    val title: String = "Belanja Supermarket",
-    val amount: Long = -450000L,
-    val category: String = "Makan & Minum",
-    val pocket: String = "Kebutuhan Pokok",
-    val date: String = "18 Nov 2026, 14:32",
-    val method: String = "OCR Scan Struk (Gemini AI)",
-    val notes: String = "Superindo - Bahan Makanan Bulanan",
+    val id: String = "",
+    val title: String = "",
+    val amount: Long = 0L,
+    val category: String = "",
+    val pocket: String = "",
+    val date: String = "",
+    val method: String = "",
+    val notes: String = "",
     val timestampMillis: Long = 0L,
-    val assetId: String = "a1",
+    val assetId: String = "",
     val receiptImagePath: String? = null
 ) : NavKey
 
@@ -44,6 +44,9 @@ data object EditProfile : NavKey
 
 @Serializable
 data object GeminiApiConfig : NavKey
+
+@Serializable
+data object BalanceSources : NavKey
 
 @Serializable
 data object Login : NavKey

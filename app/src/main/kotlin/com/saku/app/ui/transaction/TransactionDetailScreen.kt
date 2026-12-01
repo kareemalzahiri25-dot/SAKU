@@ -527,7 +527,7 @@ fun TransactionDetailScreen(
     if (showEditSheet && liveTx != null) {
         val pocketOptions = remember(pocketsData, liveTx.isExpense) {
             if (liveTx.isExpense) {
-                pocketsData.pockets.map { it.name }.distinct().ifEmpty { listOf("Kebutuhan Pokok") }
+                pocketsData.pockets.map { it.name }.distinct()
             } else {
                 val savings = pocketsData.pockets
                     .filter { it.category == PocketCategory.TABUNGAN || it.category == PocketCategory.DARURAT }
@@ -686,34 +686,36 @@ private fun EditTransactionBottomSheet(
                 }
             }
 
-            Text(
-                text = strings.detailSourcePocket,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = sakuColors.textSecondary
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                pocketOptions.forEach { pkt ->
-                    val isSelected = pocketInput.equals(pkt, ignoreCase = true)
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
-                            .border(1.dp, if (isSelected) sakuColors.title else sakuColors.border, RoundedCornerShape(10.dp))
-                            .clickable { pocketInput = pkt }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings.localizePocketName(pkt),
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) sakuColors.chipActiveText else sakuColors.textDark
-                        )
+            if (pocketOptions.isNotEmpty()) {
+                Text(
+                    text = strings.detailSourcePocket,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pocketOptions.forEach { pkt ->
+                        val isSelected = pocketInput.equals(pkt, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
+                                .border(1.dp, if (isSelected) sakuColors.title else sakuColors.border, RoundedCornerShape(10.dp))
+                                .clickable { pocketInput = pkt }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.localizePocketName(pkt),
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) sakuColors.chipActiveText else sakuColors.textDark
+                            )
+                        }
                     }
                 }
             }

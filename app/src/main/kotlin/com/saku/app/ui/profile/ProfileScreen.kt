@@ -14,18 +14,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -33,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -48,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,13 +72,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import com.saku.app.data.AssetClass
-import com.saku.app.data.AssetItem
 import com.saku.app.data.DataRepository
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
-import com.saku.app.data.localization.localizeAssetClass
 import com.saku.app.data.preference.AppLanguage
 import com.saku.app.data.preference.AppPreferences
 import com.saku.app.data.preference.ThemeMode
@@ -93,10 +88,6 @@ import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.SakuBottomNavigation
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
-import com.saku.app.ui.theme.SakuAmber
-import com.saku.app.ui.theme.SakuAmberBg
-import com.saku.app.ui.theme.SakuBlue
-import com.saku.app.ui.theme.SakuBlueBg
 import com.saku.app.ui.theme.SakuDarkGreen
 import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.SakuEmeraldLight
@@ -104,11 +95,13 @@ import com.saku.app.ui.theme.SakuExpenseRed
 import com.saku.app.ui.theme.SakuIcons
 import com.saku.app.ui.theme.SakuIncomeGreen
 import com.saku.app.ui.theme.SakuMintLight
-import com.saku.app.ui.theme.SakuPurple
-import com.saku.app.ui.theme.SakuPurpleBg
 import com.saku.app.ui.theme.sakuColors
 import com.saku.app.util.ImageUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun ProfileScreen(
@@ -117,9 +110,14 @@ fun ProfileScreen(
     onNavigateToReports: () -> Unit = {},
     onNavigateToEditProfile: () -> Unit = {},
     onNavigateToGeminiApi: () -> Unit = {},
+    onNavigateToBalanceSources: () -> Unit = {},
     onNavigateToAdd: () -> Unit = {},
     onLogout: () -> Unit = {},
     dataRepository: DataRepository? = null,
+    showProfileUpdatedNotice: Boolean = false,
+    onProfileUpdatedNoticeShown: () -> Unit = {},
+    showBalanceSourcesUpdatedNotice: Boolean = false,
+    onBalanceSourcesUpdatedNoticeShown: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -130,8 +128,8 @@ fun ProfileScreen(
     val appLanguage by appPreferences.appLanguage.collectAsState()
     val biometricEnabled by appPreferences.isBiometricEnabled.collectAsState()
     val notificationEnabled by appPreferences.isNotificationEnabled.collectAsState()
-    val userName by appPreferences.userName.collectAsState(initial = "Damar Pratama")
-    val userEmail by appPreferences.userEmail.collectAsState(initial = "damar.pratama@email.com")
+    val userName by appPreferences.userName.collectAsState(initial = "")
+    val userEmail by appPreferences.userEmail.collectAsState(initial = "")
     val profileImagePath by appPreferences.profileImagePath.collectAsState(initial = null)
     val avatarBitmap = ImageUtils.rememberProfileBitmap(profileImagePath)
 
@@ -140,12 +138,25 @@ fun ProfileScreen(
         if (isPreview) DefaultDataRepository() else DefaultDataRepository.getInstance(context)
     }
     val dashboardData by resolvedRepository.dashboardData.collectAsState()
-    val assetsData by resolvedRepository.assetsData.collectAsState()
 
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(showProfileUpdatedNotice) {
+        if (showProfileUpdatedNotice) {
+            onProfileUpdatedNoticeShown()
+            snackbarHostState.showSnackbar(strings.profileUpdatedSuccess)
+        }
+    }
+
+    LaunchedEffect(showBalanceSourcesUpdatedNotice) {
+        if (showBalanceSourcesUpdatedNotice) {
+            onBalanceSourcesUpdatedNoticeShown()
+            snackbarHostState.showSnackbar(strings.balanceSourcesUpdatedSuccess)
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -168,13 +179,13 @@ fun ProfileScreen(
             .take(2)
             .map { it.first().uppercase() }
             .joinToString("")
-            .ifEmpty { "DP" }
     }
 
     var showThemeSheet by remember { mutableStateOf(false) }
     var showLanguageSheet by remember { mutableStateOf(false) }
-    var showBalanceSourceSheet by remember { mutableStateOf(false) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
+    var showLoadDummyDialog by remember { mutableStateOf(false) }
+    var showClearDataDialog by remember { mutableStateOf(false) }
 
     val handleBiometricToggle: (Boolean) -> Unit = { targetState ->
         if (targetState) {
@@ -285,218 +296,166 @@ fun ProfileScreen(
                 }
             }
 
-            // 2. User Overview Card (Avatar, Identity, Edit CTA + Income & Expense Summary)
+            // 2. Clean User Identity Card (Full card clickable to Edit Profile, no "Ubah" pill)
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
                             .clip(RoundedCornerShape(20.dp))
                             .background(sakuColors.surface, RoundedCornerShape(20.dp))
                             .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+                            .clickable(role = Role.Button, onClick = onNavigateToEditProfile)
+                            .padding(horizontal = 18.dp, vertical = 16.dp)
                     ) {
-                        Column {
-                            // Top Identity Row (Full row clickable to Edit Profile)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = onNavigateToEditProfile)
-                                    .padding(horizontal = 20.dp, vertical = 18.dp)
-                            ) {
-                                // Avatar with camera badge
-                                Box(modifier = Modifier.size(58.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(58.dp)
-                                            .clip(CircleShape)
-                                            .background(if (sakuColors.isDark) SakuEmerald else SakuDarkGreen),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (avatarBitmap != null) {
-                                            Image(
-                                                bitmap = avatarBitmap,
-                                                contentDescription = userName,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Text(
-                                                text = userInitials,
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White
-                                            )
-                                        }
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .align(Alignment.BottomEnd)
-                                            .background(sakuColors.surface, CircleShape)
-                                            .border(1.dp, sakuColors.border, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = SakuIcons.Camera),
-                                            contentDescription = null,
-                                            tint = sakuColors.title,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(14.dp))
-
-                                Column(
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = userName,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = sakuColors.textDark,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = userEmail,
-                                        fontSize = 13.sp,
-                                        color = sakuColors.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                // Clear Edit Action Pill
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(sakuColors.pillBg)
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(id = SakuIcons.Edit),
-                                        contentDescription = strings.editProfileAction,
-                                        tint = sakuColors.pillText,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = strings.editProfileAction,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = sakuColors.pillText,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
+                        Box(modifier = Modifier.size(56.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .height(1.dp)
-                                    .background(sakuColors.divider)
-                            )
-
-                            // 2-Column Financial Cashflow Summary (Income & Expense ONLY)
-                            val incomeDisplayColor = if (sakuColors.isDark) SakuEmeraldLight else SakuIncomeGreen
-                            val expenseDisplayColor = if (sakuColors.isDark) sakuColors.logoutText else SakuExpenseRed
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(if (sakuColors.isDark) SakuEmerald else SakuDarkGreen),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 6.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(id = SakuIcons.ArrowInflow),
-                                            contentDescription = null,
-                                            tint = incomeDisplayColor,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = strings.income,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = sakuColors.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    AutoFitSingleLineText(
-                                        text = formatRupiah(dashboardData.totalIncome),
-                                        color = incomeDisplayColor,
-                                        maxFontSize = 16.sp,
-                                        minFontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                if (avatarBitmap != null) {
+                                    Image(
+                                        bitmap = avatarBitmap,
+                                        contentDescription = userName.ifBlank { strings.editProfileTitle },
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .width(1.dp)
-                                        .height(34.dp)
-                                        .background(sakuColors.divider)
-                                )
-
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 6.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(expenseDisplayColor)
-                                        )
-                                        Text(
-                                            text = strings.expense,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = sakuColors.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    AutoFitSingleLineText(
-                                        text = formatRupiah(dashboardData.totalExpense),
-                                        color = expenseDisplayColor,
-                                        maxFontSize = 16.sp,
-                                        minFontSize = 11.sp,
+                                } else if (userInitials.isNotEmpty()) {
+                                    Text(
+                                        text = userInitials,
+                                        fontSize = 19.sp,
                                         fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(id = SakuIcons.Profile),
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                             }
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .align(Alignment.BottomEnd)
+                                    .background(sakuColors.surface, CircleShape)
+                                    .border(1.dp, sakuColors.border, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = SakuIcons.Camera),
+                                    contentDescription = null,
+                                    tint = sakuColors.title,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                         }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        val displayName = userName.ifBlank {
+                            if (isEn) "SAKU User" else "Pengguna SAKU"
+                        }
+                        val displayEmail = userEmail.ifBlank {
+                            if (isEn) "Tap to set up profile" else "Ketuk untuk atur profil"
+                        }
+
+                        Column(
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = displayName,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = sakuColors.textDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = displayEmail,
+                                fontSize = 13.sp,
+                                color = sakuColors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Icon(
+                            painter = painterResource(id = SakuIcons.ChevronRight),
+                            contentDescription = strings.editProfileTitle,
+                            tint = sakuColors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // 2b. Opsi 1: Dual Bento Cashflow Cards (Income & Expense)
+            item {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    val incomeAmount = abs(dashboardData.totalIncome)
+                    val expenseAmount = abs(dashboardData.totalExpense)
+                    val totalCashflow = incomeAmount + expenseAmount
+                    val incomeShare = if (totalCashflow > 0L) {
+                        (incomeAmount.toFloat() / totalCashflow.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val expenseVsIncomeRatio = if (incomeAmount > 0L) {
+                        (expenseAmount.toFloat() / incomeAmount.toFloat()).coerceIn(0f, 1f)
+                    } else if (expenseAmount > 0L) {
+                        1f
+                    } else {
+                        0f
+                    }
+                    val incomePercent = (incomeShare * 100f).roundToInt()
+                    val expensePercent = if (incomeAmount > 0L) {
+                        ((expenseAmount.toFloat() / incomeAmount.toFloat()) * 100f).roundToInt()
+                    } else {
+                        0
+                    }
+
+                    val incomeColor = if (sakuColors.isDark) SakuEmeraldLight else SakuIncomeGreen
+                    val incomeBadgeBg = if (sakuColors.isDark) SakuEmerald.copy(alpha = 0.18f) else SakuMintLight
+                    val expenseColor = if (sakuColors.isDark) sakuColors.logoutText else SakuExpenseRed
+                    val expenseBadgeBg = if (sakuColors.isDark) sakuColors.logoutBg else Color(0xFFFEE2E2)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CashflowProfileBentoCard(
+                            label = strings.income,
+                            amountText = "+${formatRupiah(incomeAmount)}",
+                            captionText = if (isEn) "$incomePercent% of cashflow" else "$incomePercent% arus kas",
+                            progress = incomeShare,
+                            iconRes = SakuIcons.ArrowInflow,
+                            accentColor = incomeColor,
+                            badgeBg = incomeBadgeBg,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        CashflowProfileBentoCard(
+                            label = strings.expense,
+                            amountText = "-${formatRupiah(expenseAmount)}",
+                            captionText = if (isEn) "$expensePercent% of income" else "$expensePercent% dari masuk",
+                            progress = expenseVsIncomeRatio,
+                            iconRes = SakuIcons.ArrowOutflow,
+                            accentColor = expenseColor,
+                            badgeBg = expenseBadgeBg,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -510,13 +469,10 @@ fun ProfileScreen(
 
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    val totalAssetCount = assetsData.assets.size
-
                     ProfileSettingsCard {
                         ProfileNavigationRow(
-                            iconRes = SakuIcons.AiGemini,
-                            title = strings.geminiApiTitle,
-                            subtitle = strings.geminiApiSubtitle,
+                            iconRes = SakuIcons.Key,
+                            title = strings.apiSettingsTitle,
                             onClick = onNavigateToGeminiApi
                         )
 
@@ -524,10 +480,8 @@ fun ProfileScreen(
 
                         ProfileNavigationRow(
                             iconRes = SakuIcons.AssetBank,
-                            title = if (isEn) "Home Balance Sources" else "Sumber Total Saldo",
-                            subtitle = if (isEn) "Choose assets counted in Total Balance" else "Pilih aset yang dihitung di Saldo Beranda",
-                            enabled = totalAssetCount > 0,
-                            onClick = { showBalanceSourceSheet = true }
+                            title = strings.balanceSourceTitle,
+                            onClick = onNavigateToBalanceSources
                         )
                     }
                 }
@@ -546,7 +500,6 @@ fun ProfileScreen(
                         ProfileSwitchRow(
                             iconRes = SakuIcons.Fingerprint,
                             title = strings.biometricTitle,
-                            subtitle = strings.biometricSubtitle,
                             checked = biometricEnabled,
                             onCheckedChange = handleBiometricToggle
                         )
@@ -556,7 +509,6 @@ fun ProfileScreen(
                         ProfileNavigationRow(
                             iconRes = SakuIcons.Theme,
                             title = strings.themeTitle,
-                            subtitle = strings.themeSubtitle,
                             onClick = { showThemeSheet = true }
                         )
 
@@ -565,7 +517,6 @@ fun ProfileScreen(
                         ProfileNavigationRow(
                             iconRes = SakuIcons.Language,
                             title = strings.languageTitle,
-                            subtitle = strings.languageSubtitle,
                             onClick = { showLanguageSheet = true }
                         )
 
@@ -574,9 +525,35 @@ fun ProfileScreen(
                         ProfileSwitchRow(
                             iconRes = SakuIcons.Notification,
                             title = strings.notificationTitle,
-                            subtitle = strings.notificationSubtitle,
                             checked = notificationEnabled,
                             onCheckedChange = handleNotificationToggle
+                        )
+                    }
+                }
+            }
+
+            // 4b. Group 3: Demo Data Controls
+            item {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    ProfileSectionLabel(strings.sectionDemoData)
+                }
+            }
+
+            item {
+                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
+                    ProfileSettingsCard {
+                        ProfileNavigationRow(
+                            iconRes = SakuIcons.Pockets,
+                            title = strings.loadDummyDataTitle,
+                            onClick = { showLoadDummyDialog = true }
+                        )
+
+                        SettingDivider()
+
+                        ProfileNavigationRow(
+                            iconRes = SakuIcons.Delete,
+                            title = strings.clearAllDataTitle,
+                            onClick = { showClearDataDialog = true }
                         )
                     }
                 }
@@ -673,73 +650,199 @@ fun ProfileScreen(
         )
     }
 
-    if (showBalanceSourceSheet && assetsData.assets.isNotEmpty()) {
-        BalanceSourceSelectorBottomSheet(
-            assets = assetsData.assets,
-            onDismiss = { showBalanceSourceSheet = false },
-            onApply = { selectedIds ->
-                resolvedRepository.setAssetsIncludedInBalance(selectedIds)
-                showBalanceSourceSheet = false
+    if (showLogoutConfirmDialog) {
+        ProfileConfirmDialog(
+            title = strings.logoutConfirmTitle,
+            message = strings.logoutConfirmMessage,
+            confirmText = strings.logoutConfirmBtn,
+            cancelText = strings.cancel,
+            confirmColor = sakuColors.logoutText,
+            onConfirm = {
+                showLogoutConfirmDialog = false
                 scope.launch {
-                    snackbarHostState.showSnackbar(
-                        if (isEn) {
-                            "Home balance updated (${selectedIds.size} assets selected)"
-                        } else {
-                            "Sumber Total Saldo diperbarui (${selectedIds.size} aset dipilih)"
-                        }
-                    )
+                    appPreferences.setLoggedIn(false)
+                    onLogout()
                 }
-            }
+            },
+            onDismiss = { showLogoutConfirmDialog = false }
         )
     }
 
-    if (showLogoutConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showLogoutConfirmDialog = false },
-            containerColor = sakuColors.surface,
-            titleContentColor = sakuColors.textDark,
-            textContentColor = sakuColors.textSecondary,
-            title = {
-                Text(
-                    text = strings.logoutConfirmTitle,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = strings.logoutConfirmMessage,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLogoutConfirmDialog = false
-                        scope.launch {
-                            appPreferences.setLoggedIn(false)
-                            onLogout()
-                        }
+    if (showLoadDummyDialog) {
+        ProfileConfirmDialog(
+            title = strings.loadDummyConfirmTitle,
+            message = strings.loadDummyConfirmMessage,
+            confirmText = strings.loadDummyConfirmBtn,
+            cancelText = strings.cancel,
+            confirmColor = sakuColors.primary,
+            onConfirm = {
+                showLoadDummyDialog = false
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        resolvedRepository.seedDummyData(replaceExisting = true)
                     }
-                ) {
-                    Text(
-                        text = strings.logoutConfirmBtn,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.logoutText
-                    )
+                    snackbarHostState.showSnackbar(strings.dummyDataLoadedSuccess)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showLogoutConfirmDialog = false }) {
-                    Text(
-                        text = strings.cancel,
-                        fontWeight = FontWeight.SemiBold,
-                        color = sakuColors.textSecondary
-                    )
-                }
-            }
+            onDismiss = { showLoadDummyDialog = false }
         )
+    }
+
+    if (showClearDataDialog) {
+        ProfileConfirmDialog(
+            title = strings.clearDataConfirmTitle,
+            message = strings.clearDataConfirmMessage,
+            confirmText = strings.clearDataConfirmBtn,
+            cancelText = strings.cancel,
+            confirmColor = sakuColors.logoutText,
+            onConfirm = {
+                showClearDataDialog = false
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        resolvedRepository.clearAllData()
+                    }
+                    snackbarHostState.showSnackbar(strings.allDataClearedSuccess)
+                }
+            },
+            onDismiss = { showClearDataDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun ProfileConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    cancelText: String,
+    confirmColor: Color,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = sakuColors.surface,
+        titleContentColor = sakuColors.textDark,
+        textContentColor = sakuColors.textSecondary,
+        title = {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = confirmText,
+                    fontWeight = FontWeight.Bold,
+                    color = confirmColor
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = cancelText,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textSecondary
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun CashflowProfileBentoCard(
+    label: String,
+    amountText: String,
+    captionText: String,
+    progress: Float,
+    @DrawableRes iconRes: Int,
+    accentColor: Color,
+    badgeBg: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .shadow(2.dp, RoundedCornerShape(18.dp), spotColor = sakuColors.cardShadow)
+            .clip(RoundedCornerShape(18.dp))
+            .background(sakuColors.surface, RoundedCornerShape(18.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(18.dp))
+            .semantics(mergeDescendants = true) {}
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = sakuColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        AutoFitSingleLineText(
+            text = amountText,
+            color = accentColor,
+            maxFontSize = 17.sp,
+            minFontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(sakuColors.trackBg)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accentColor)
+                )
+            }
+            Text(
+                text = captionText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = sakuColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -771,19 +874,20 @@ private fun ProfileSettingsCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ProfileNavigationRow(
+private fun ProfileSettingRowLayout(
     @DrawableRes iconRes: Int,
     title: String,
-    subtitle: String,
+    role: Role,
     enabled: Boolean = true,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    trailingContent: @Composable () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .defaultMinSize(minHeight = 54.dp)
+            .clickable(enabled = enabled, role = role, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -793,26 +897,34 @@ private fun ProfileNavigationRow(
         ) {
             SettingIconBox(iconRes = iconRes)
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.padding(end = 10.dp)) {
-                Text(
-                    text = title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textDark,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = sakuColors.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = title,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = sakuColors.textDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 10.dp)
+            )
         }
+        trailingContent()
+    }
+}
+
+@Composable
+private fun ProfileNavigationRow(
+    @DrawableRes iconRes: Int,
+    title: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    ProfileSettingRowLayout(
+        iconRes = iconRes,
+        title = title,
+        role = Role.Button,
+        enabled = enabled,
+        onClick = onClick
+    ) {
         Icon(
             painter = painterResource(id = SakuIcons.ChevronRight),
             contentDescription = null,
@@ -826,45 +938,15 @@ private fun ProfileNavigationRow(
 private fun ProfileSwitchRow(
     @DrawableRes iconRes: Int,
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 60.dp)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    ProfileSettingRowLayout(
+        iconRes = iconRes,
+        title = title,
+        role = Role.Switch,
+        onClick = { onCheckedChange(!checked) }
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            SettingIconBox(iconRes = iconRes)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.padding(end = 12.dp)) {
-                Text(
-                    text = title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textDark,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    color = sakuColors.textSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -909,37 +991,12 @@ private fun <T> ProfileOptionSelectorBottomSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val strings = LocalAppStrings.current
-                val isEn = strings == EnglishStrings
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title
-                    )
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(sakuColors.pillBg)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (isEn) {
-                                "Active: ${labelProvider(selectedOption)}"
-                            } else {
-                                "Aktif: ${labelProvider(selectedOption)}"
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sakuColors.pillText
-                        )
-                    }
-                }
+                Text(
+                    text = title,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.title
+                )
                 Text(
                     text = subtitle,
                     fontSize = 12.5.sp,
@@ -1000,321 +1057,6 @@ private fun <T> ProfileOptionSelectorBottomSheet(
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-internal fun BalanceSourceSelectorBottomSheet(
-    assets: List<AssetItem>,
-    onDismiss: () -> Unit,
-    onApply: (Set<String>) -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val isEn = strings == EnglishStrings
-    val isDark = sakuColors.isDark
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    var selectedIds by remember(assets) {
-        mutableStateOf(assets.filter { it.includeInBalance }.map { it.id }.toSet())
-    }
-    val previewTotal = remember(assets, selectedIds) {
-        assets.filter { it.id in selectedIds }.sumOf { it.amount }
-    }
-    val cashLiquidIds = remember(assets) {
-        assets.filter {
-            it.assetClass == AssetClass.CASH || it.assetClass == AssetClass.CASH_RESERVE
-        }.map { it.id }.toSet()
-    }
-    val allAssetIds = remember(assets) {
-        assets.map { it.id }.toSet()
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sakuColors.surface,
-        contentColor = sakuColors.textDark,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = if (isEn) "Select Balance Sources" else "Pilih Sumber Total Saldo",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = sakuColors.title
-                )
-                Text(
-                    text = if (isEn) {
-                        "Choose which assets count toward your Home Total Balance. Full net worth stays tracked in Assets."
-                    } else {
-                        "Tentukan aset mana yang dijumlahkan ke Saldo Beranda. Total seluruh aset tetap tercatat di menu Aset."
-                    },
-                    fontSize = 12.sp,
-                    color = sakuColors.textSecondary,
-                    lineHeight = 17.sp
-                )
-            }
-
-            // Quick Presets
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val isCashPresetActive = cashLiquidIds.isNotEmpty() && selectedIds == cashLiquidIds
-                val isAllPresetActive = allAssetIds.isNotEmpty() && selectedIds == allAssetIds
-
-                BalancePresetPill(
-                    label = if (isEn) "Cash & Reserve" else "Hanya Kas & Tunai",
-                    isSelected = isCashPresetActive,
-                    isDark = isDark,
-                    onClick = { selectedIds = cashLiquidIds }
-                )
-                BalancePresetPill(
-                    label = if (isEn) "All Assets" else "Semua Aset",
-                    isSelected = isAllPresetActive,
-                    isDark = isDark,
-                    onClick = { selectedIds = allAssetIds }
-                )
-            }
-
-            // Asset Checklist
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 300.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(assets, key = { it.id }) { asset ->
-                    val isSelected = asset.id in selectedIds
-                    val (rawTint, rawBg) = when (asset.assetClass) {
-                        AssetClass.CASH -> Pair(SakuBlue, SakuBlueBg)
-                        AssetClass.EMERGENCY -> Pair(SakuIncomeGreen, SakuEmeraldLight)
-                        AssetClass.INVESTMENT -> Pair(SakuPurple, SakuPurpleBg)
-                        AssetClass.CASH_RESERVE -> Pair(SakuAmber, SakuAmberBg)
-                    }
-                    val iconBg = if (isDark) rawTint.copy(alpha = 0.18f) else rawBg
-                    val rowBg = if (isSelected) {
-                        if (isDark) SakuEmerald.copy(alpha = 0.14f) else SakuMintLight
-                    } else {
-                        sakuColors.background
-                    }
-                    val rowBorder = if (isSelected) SakuEmerald else sakuColors.border
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 56.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(rowBg, RoundedCornerShape(16.dp))
-                            .border(1.dp, rowBorder, RoundedCornerShape(16.dp))
-                            .clickable {
-                                selectedIds = if (isSelected) {
-                                    selectedIds - asset.id
-                                } else {
-                                    selectedIds + asset.id
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(iconBg, RoundedCornerShape(11.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = SakuIcons.forAssetClass(asset.assetClass)),
-                                contentDescription = asset.name,
-                                tint = rawTint,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = asset.name,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${asset.institution} • ${strings.localizeAssetClass(asset.assetClass)}",
-                                fontSize = 11.5.sp,
-                                color = sakuColors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Text(
-                            text = formatRupiah(asset.amount),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = sakuColors.textDark,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            maxLines = 1
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(
-                                    color = if (isSelected) SakuEmerald else Color.Transparent,
-                                    shape = RoundedCornerShape(7.dp)
-                                )
-                                .border(
-                                    width = if (isSelected) 0.dp else 1.5.dp,
-                                    color = if (isSelected) SakuEmerald else sakuColors.border,
-                                    shape = RoundedCornerShape(7.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.Check),
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Live Total Preview Banner
-            val summaryBg = if (isDark) SakuEmerald.copy(alpha = 0.16f) else SakuMintLight
-            val summaryTextColor = if (isDark) SakuEmeraldLight else SakuDarkGreen
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(summaryBg, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isEn) "Selected balance total" else "Total Saldo Terpilih",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = sakuColors.textSecondary
-                    )
-                    Text(
-                        text = if (isEn) {
-                            "${selectedIds.size} of ${assets.size} assets selected"
-                        } else {
-                            "${selectedIds.size} dari ${assets.size} aset dipilih"
-                        },
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = summaryTextColor
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = formatRupiah(previewTotal),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = summaryTextColor,
-                    style = TextStyle(fontFeatureSettings = "tnum")
-                )
-            }
-
-            // Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(sakuColors.background, RoundedCornerShape(14.dp))
-                        .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isEn) "Cancel" else "Batal",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = sakuColors.textSecondary
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1.4f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(sakuColors.chipActiveBg, RoundedCornerShape(14.dp))
-                        .clickable { onApply(selectedIds) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isEn) "Apply" else "Terapkan",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.chipActiveText
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BalancePresetPill(
-    label: String,
-    isSelected: Boolean,
-    isDark: Boolean,
-    onClick: () -> Unit
-) {
-    val bgColor = if (isSelected) {
-        if (isDark) SakuEmerald.copy(alpha = 0.22f) else SakuMintLight
-    } else {
-        sakuColors.background
-    }
-    val borderColor = if (isSelected) SakuEmerald else sakuColors.border
-    val textColor = if (isSelected) {
-        if (isDark) SakuEmeraldLight else SakuDarkGreen
-    } else {
-        sakuColors.textSecondary
-    }
-
-    Box(
-        modifier = Modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(bgColor, RoundedCornerShape(999.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = textColor,
-            maxLines = 1
-        )
     }
 }
 

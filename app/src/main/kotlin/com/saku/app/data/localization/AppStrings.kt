@@ -158,6 +158,8 @@ data class AppStrings(
     val sectionSecurityPreferences: String,
     val biometricTitle: String,
     val biometricSubtitle: String,
+    val apiSettingsTitle: String,
+    val balanceSourceTitle: String,
     val appSettingsTitle: String,
     val appSettingsSubtitle: String,
     val themeTitle: String,
@@ -180,17 +182,42 @@ data class AppStrings(
     val biometricNotEnrolled: String,
     val biometricNotAvailable: String,
     val biometricNotEnabledYet: String,
+    val sectionDemoData: String,
+    val loadDummyDataTitle: String,
+    val clearAllDataTitle: String,
+    val loadDummyConfirmTitle: String,
+    val loadDummyConfirmMessage: String,
+    val loadDummyConfirmBtn: String,
+    val clearDataConfirmTitle: String,
+    val clearDataConfirmMessage: String,
+    val clearDataConfirmBtn: String,
+    val dummyDataLoadedSuccess: String,
+    val allDataClearedSuccess: String,
 
     // Edit Profile Screen
     val editProfileTitle: String,
     val fullNameLabel: String,
     val emailLabel: String,
+    val editProfileNameLabel: String,
+    val editProfileNamePlaceholder: String,
+    val editProfileNameRequiredError: String,
+    val editProfileEmailLabel: String,
+    val clearEmailDesc: String,
+    val birthDateLabel: String,
+    val birthDatePlaceholder: String,
+    val confirmDateBtn: String,
     val saveProfileBtn: String,
     val profileUpdatedSuccess: String,
     val changeProfilePhoto: String,
     val removeProfilePhoto: String,
     val photoUpdatedSuccess: String,
     val photoRemovedSuccess: String,
+    val photoLongPressHint: String,
+    val profilePhotoPreviewTitle: String,
+    val initialsAvatarPreviewTitle: String,
+    val chooseFromGallery: String,
+    val photoLoadError: String,
+    val unsavedPhotoChangesHint: String,
 
     // Gemini API Screen
     val geminiApiTitle: String,
@@ -206,6 +233,17 @@ data class AppStrings(
     val testConnectionBtn: String,
     val clearApiKeyBtn: String,
     val apiKeySavedSuccess: String,
+
+    // Balance Sources Screen
+    val balanceSourcesActiveLabel: String,
+    val balanceSourcesQuickSelectLabel: String,
+    val balanceSourcesAssetListLabel: String,
+    val balanceSourcesPresetAll: String,
+    val balanceSourcesPresetCash: String,
+    val balanceSourcesNote: String,
+    val balanceSourcesEmpty: String,
+    val saveSettingsBtn: String,
+    val balanceSourcesUpdatedSuccess: String,
 
     // Auth Screens
     val appLogoDesc: String,
@@ -402,6 +440,8 @@ val IndonesianStrings = AppStrings(
     sectionSecurityPreferences = "KEAMANAN & PREFERENSI",
     biometricTitle = "Biometrik",
     biometricSubtitle = "Kunci sidik jari & Face ID",
+    apiSettingsTitle = "Atur API",
+    balanceSourceTitle = "Sumber Saldo",
     appSettingsTitle = "Profil & API Gemini",
     appSettingsSubtitle = "Ubah data akun & API Key AI",
     themeTitle = "Tema",
@@ -424,32 +464,68 @@ val IndonesianStrings = AppStrings(
     biometricNotEnrolled = "Biometrik belum didaftarkan di perangkat ini.",
     biometricNotAvailable = "Perangkat tidak memiliki sensor biometrik.",
     biometricNotEnabledYet = "Kunci biometrik belum diaktifkan di Profil.",
+    sectionDemoData = "DATA DEMO",
+    loadDummyDataTitle = "Muat Ulang Data Dummy",
+    clearAllDataTitle = "Kosongkan Semua Data",
+    loadDummyConfirmTitle = "Muat Ulang Data Dummy?",
+    loadDummyConfirmMessage = "Data kantong, aset, dan riwayat transaksi saat ini akan diganti dengan dataset demo yang lengkap.",
+    loadDummyConfirmBtn = "Ya, Muat Data",
+    clearDataConfirmTitle = "Kosongkan Semua Data?",
+    clearDataConfirmMessage = "Seluruh kantong, aset, dan riwayat transaksi akan dihapus permanen agar aplikasi kembali ke kondisi kosong.",
+    clearDataConfirmBtn = "Ya, Kosongkan",
+    dummyDataLoadedSuccess = "Data dummy berhasil dimuat!",
+    allDataClearedSuccess = "Seluruh data berhasil dikosongkan.",
 
     // Edit Profile Screen
     editProfileTitle = "Edit Profil",
     fullNameLabel = "Nama Lengkap",
     emailLabel = "Alamat Email",
+    editProfileNameLabel = "Nama",
+    editProfileNamePlaceholder = "Masukkan nama",
+    editProfileNameRequiredError = "Nama wajib diisi",
+    editProfileEmailLabel = "Email",
+    clearEmailDesc = "Kosongkan email",
+    birthDateLabel = "Tanggal Lahir",
+    birthDatePlaceholder = "Pilih tanggal lahir",
+    confirmDateBtn = "Pilih",
     saveProfileBtn = "Simpan Perubahan",
     profileUpdatedSuccess = "Profil berhasil diperbarui!",
     changeProfilePhoto = "Ubah Foto Profil",
     removeProfilePhoto = "Hapus Foto",
     photoUpdatedSuccess = "Foto profil berhasil diperbarui!",
     photoRemovedSuccess = "Foto profil dihapus, kembali ke inisial nama.",
+    photoLongPressHint = "Tahan foto untuk pratinjau penuh",
+    profilePhotoPreviewTitle = "Foto Profil",
+    initialsAvatarPreviewTitle = "Avatar Inisial",
+    chooseFromGallery = "Pilih dari Galeri",
+    photoLoadError = "Gagal memuat foto dari galeri",
+    unsavedPhotoChangesHint = "Perubahan foto belum disimpan — ketuk Simpan Perubahan di bawah",
 
     // Gemini API Screen
     geminiApiTitle = "API Gemini",
     geminiApiSubtitle = "Atur & uji koneksi AI pemindai struk",
     geminiApiKeyLabel = "Gemini API Key",
     geminiApiKeyPlaceholder = "Tempel API Key Gemini (AIza...)",
-    geminiApiKeyHelper = "Digunakan untuk memindai struk belanja otomatis dengan Gemini Vision AI.",
+    geminiApiKeyHelper = "Digunakan untuk mengakses fitur scan dengan AI",
     enterApiKeyBtn = "Masukkan API Key",
     updateApiKeyBtn = "Ubah API Key",
     apiKeyPopupTitle = "Masukkan API Key Gemini",
     apiKeyPopupSubtitle = "Tempel API Key dari Google AI Studio untuk mengaktifkan pemindai struk AI.",
     saveApiKeyBtn = "Simpan API Key",
-    testConnectionBtn = "Cek Koneksi API",
+    testConnectionBtn = "Tes Koneksi",
     clearApiKeyBtn = "Hapus API Key",
-    apiKeySavedSuccess = "API Key tersimpan. Ketuk Cek Koneksi untuk verifikasi.",
+    apiKeySavedSuccess = "API Key tersimpan. Ketuk Tes Koneksi untuk verifikasi.",
+
+    // Balance Sources Screen
+    balanceSourcesActiveLabel = "SALDO BERANDA AKTIF",
+    balanceSourcesQuickSelectLabel = "PILIH CEPAT",
+    balanceSourcesAssetListLabel = "DAFTAR ASET",
+    balanceSourcesPresetAll = "Semua Aset",
+    balanceSourcesPresetCash = "Kas & Tunai",
+    balanceSourcesNote = "Catatan: Kekayaan bersih total tetap tercatat utuh di menu Aset.",
+    balanceSourcesEmpty = "Belum ada aset yang tercatat. Tambahkan aset terlebih dahulu di menu Kantong & Aset.",
+    saveSettingsBtn = "Simpan Pengaturan",
+    balanceSourcesUpdatedSuccess = "Pengaturan Sumber Saldo berhasil disimpan!",
 
     // Auth Screens
     appLogoDesc = "Logo Aplikasi SAKU",
@@ -646,6 +722,8 @@ val EnglishStrings = AppStrings(
     sectionSecurityPreferences = "SECURITY & PREFERENCES",
     biometricTitle = "Biometrics",
     biometricSubtitle = "Fingerprint & Face ID lock",
+    apiSettingsTitle = "Set Up API",
+    balanceSourceTitle = "Balance Sources",
     appSettingsTitle = "Profile & Gemini API",
     appSettingsSubtitle = "Edit account details & AI key",
     themeTitle = "Theme",
@@ -668,32 +746,68 @@ val EnglishStrings = AppStrings(
     biometricNotEnrolled = "No biometrics enrolled on this device.",
     biometricNotAvailable = "Biometric sensor is not available on this device.",
     biometricNotEnabledYet = "Biometric lock is not enabled in Profile.",
+    sectionDemoData = "DEMO DATA",
+    loadDummyDataTitle = "Reload Demo Data",
+    clearAllDataTitle = "Clear All Data",
+    loadDummyConfirmTitle = "Reload Demo Data?",
+    loadDummyConfirmMessage = "Current pockets, assets, and transaction history will be replaced with a complete demo dataset.",
+    loadDummyConfirmBtn = "Load Demo Data",
+    clearDataConfirmTitle = "Clear All Data?",
+    clearDataConfirmMessage = "All pockets, assets, and transaction history will be permanently deleted to reset the app to an empty state.",
+    clearDataConfirmBtn = "Clear All",
+    dummyDataLoadedSuccess = "Demo data loaded successfully!",
+    allDataClearedSuccess = "All data cleared.",
 
     // Edit Profile Screen
     editProfileTitle = "Edit Profile",
     fullNameLabel = "Full Name",
     emailLabel = "Email Address",
+    editProfileNameLabel = "Name",
+    editProfileNamePlaceholder = "Enter name",
+    editProfileNameRequiredError = "Name is required",
+    editProfileEmailLabel = "Email",
+    clearEmailDesc = "Clear email",
+    birthDateLabel = "Date of Birth",
+    birthDatePlaceholder = "Select date of birth",
+    confirmDateBtn = "Select",
     saveProfileBtn = "Save Changes",
     profileUpdatedSuccess = "Profile updated successfully!",
     changeProfilePhoto = "Change Profile Photo",
     removeProfilePhoto = "Remove Photo",
     photoUpdatedSuccess = "Profile photo updated successfully!",
     photoRemovedSuccess = "Profile photo removed, reverted to initials.",
+    photoLongPressHint = "Long-press avatar for full preview",
+    profilePhotoPreviewTitle = "Profile Photo",
+    initialsAvatarPreviewTitle = "Initials Avatar",
+    chooseFromGallery = "Choose from Gallery",
+    photoLoadError = "Failed to load photo from gallery",
+    unsavedPhotoChangesHint = "Photo change not saved yet — tap Save Changes below",
 
     // Gemini API Screen
     geminiApiTitle = "Gemini API",
     geminiApiSubtitle = "Set up & test AI receipt scanner",
     geminiApiKeyLabel = "Gemini API Key",
     geminiApiKeyPlaceholder = "Paste Gemini API Key (AIza...)",
-    geminiApiKeyHelper = "Used for automatic receipt scanning powered by Gemini Vision AI.",
+    geminiApiKeyHelper = "Used to access the AI receipt scanning feature.",
     enterApiKeyBtn = "Enter API Key",
     updateApiKeyBtn = "Update API Key",
     apiKeyPopupTitle = "Enter Gemini API Key",
     apiKeyPopupSubtitle = "Paste your API Key from Google AI Studio to enable AI receipt scanning.",
     saveApiKeyBtn = "Save API Key",
-    testConnectionBtn = "Check API Connection",
+    testConnectionBtn = "Test Connection",
     clearApiKeyBtn = "Remove API Key",
-    apiKeySavedSuccess = "API Key saved. Tap Check Connection to verify.",
+    apiKeySavedSuccess = "API Key saved. Tap Test Connection to verify.",
+
+    // Balance Sources Screen
+    balanceSourcesActiveLabel = "ACTIVE HOME BALANCE",
+    balanceSourcesQuickSelectLabel = "QUICK SELECT",
+    balanceSourcesAssetListLabel = "ASSET LIST",
+    balanceSourcesPresetAll = "All Assets",
+    balanceSourcesPresetCash = "Cash & Reserve",
+    balanceSourcesNote = "Note: Your full net worth stays tracked in the Assets menu.",
+    balanceSourcesEmpty = "No assets recorded yet. Add an asset first in the Pockets & Assets menu.",
+    saveSettingsBtn = "Save Settings",
+    balanceSourcesUpdatedSuccess = "Balance source settings saved!",
 
     // Auth Screens
     appLogoDesc = "SAKU App Logo",
@@ -778,6 +892,7 @@ fun AppStrings.localizePocketName(name: String): String {
         "Dana Darurat" -> "Emergency Fund"
         "Tabungan Masa Depan" -> "Future Savings"
         "Keinginan & Hiburan" -> "Wants & Entertainment"
+        "Tagihan & Utilitas" -> "Bills & Utilities"
         "Hiburan & Hobi" -> "Entertainment & Hobbies"
         "Langganan & Hiburan Digital" -> "Digital Subscriptions & Fun"
         "Makan & Minum" -> "Food & Beverage"
@@ -796,6 +911,19 @@ fun AppStrings.localizeTransactionTitle(title: String): String {
         "Top Up Reksadana Saham" -> "Equity Mutual Fund Top Up"
         "Nonton Bioskop & Jajan" -> "Cinema & Snacks"
         "Beli Emas Antam 1 Gram" -> "Buy 1g Gold Bar"
+        "Fee Proyek Desain UI" -> "UI Design Project Fee"
+        "Token Listrik & Air PDAM" -> "Electricity & Water Bills"
+        "Tagihan Internet Fiber" -> "Fiber Internet Bill"
+        "Belanja Sayur & Dapur" -> "Fresh Groceries & Produce"
+        "Langganan Streaming & Musik" -> "Streaming & Music Subscriptions"
+        "Ojek Online & Commuter" -> "Ride-Hailing & Commuter"
+        "Apotek & Vitamin Harian" -> "Pharmacy & Daily Vitamins"
+        "Servis Rutin & Ganti Oli" -> "Routine Service & Oil Change"
+        "Makan Malam Keluarga" -> "Family Dinner"
+        "Makan Siang & Kopi" -> "Lunch & Coffee"
+        "Hangout Kafe Akhir Pekan" -> "Weekend Cafe Hangout"
+        "Token Listrik & Internet" -> "Electricity & Internet Bills"
+        "Tagihan Utilitas & BBM" -> "Utilities & Fuel"
         else -> title
     }
 }

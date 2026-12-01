@@ -63,14 +63,27 @@ class AppPreferences private constructor(context: Context) {
     val isNotificationEnabled: StateFlow<Boolean> = _isNotificationEnabled.asStateFlow()
 
     private val _userName = MutableStateFlow(
-        prefs.getString(KEY_USER_NAME, "Damar Pratama") ?: "Damar Pratama"
+        initialSanitizedValue(
+            stored = prefs.getString(KEY_USER_NAME, null),
+            legacyValues = LEGACY_DUMMY_NAMES,
+            key = KEY_USER_NAME
+        )
     )
     val userName: StateFlow<String> = _userName.asStateFlow()
 
     private val _userEmail = MutableStateFlow(
-        prefs.getString(KEY_USER_EMAIL, "damar.pratama@email.com") ?: "damar.pratama@email.com"
+        initialSanitizedValue(
+            stored = prefs.getString(KEY_USER_EMAIL, null),
+            legacyValues = LEGACY_DUMMY_EMAILS,
+            key = KEY_USER_EMAIL
+        )
     )
     val userEmail: StateFlow<String> = _userEmail.asStateFlow()
+
+    private val _userBirthDate = MutableStateFlow(
+        prefs.getString(KEY_USER_BIRTH_DATE, "") ?: ""
+    )
+    val userBirthDate: StateFlow<String> = _userBirthDate.asStateFlow()
 
     private val _geminiApiKey = MutableStateFlow(
         sanitizeStoredApiKey(prefs.getString(KEY_GEMINI_API_KEY, "") ?: "")
@@ -92,19 +105,23 @@ class AppPreferences private constructor(context: Context) {
     )
     val profileImagePath: StateFlow<String?> = _profileImagePath.asStateFlow()
 
+    private inline fun commitEdit(block: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(block).commit()
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
-        prefs.edit().putString(KEY_THEME_MODE, mode.code).apply()
+        commitEdit { putString(KEY_THEME_MODE, mode.code) }
     }
 
     fun setAppLanguage(language: AppLanguage) {
         _appLanguage.value = language
-        prefs.edit().putString(KEY_APP_LANGUAGE, language.code).apply()
+        commitEdit { putString(KEY_APP_LANGUAGE, language.code) }
     }
 
     fun setBiometricEnabled(enabled: Boolean) {
         _isBiometricEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
+        commitEdit { putBoolean(KEY_BIOMETRIC_ENABLED, enabled) }
     }
 
     fun setBiometricSessionUnlocked(unlocked: Boolean) {
@@ -113,16 +130,25 @@ class AppPreferences private constructor(context: Context) {
 
     fun setNotificationEnabled(enabled: Boolean) {
         _isNotificationEnabled.value = enabled
-        prefs.edit().putBoolean(KEY_NOTIFICATION_ENABLED, enabled).apply()
+        commitEdit { putBoolean(KEY_NOTIFICATION_ENABLED, enabled) }
     }
 
-    fun setUserIdentity(name: String, email: String) {
+    fun setUserIdentity(name: String, email: String, birthDate: String = _userBirthDate.value) {
+        val trimmedBirthDate = birthDate.trim()
         _userName.value = name
         _userEmail.value = email
-        prefs.edit()
-            .putString(KEY_USER_NAME, name)
-            .putString(KEY_USER_EMAIL, email)
-            .apply()
+        _userBirthDate.value = trimmedBirthDate
+        commitEdit {
+            putString(KEY_USER_NAME, name)
+            putString(KEY_USER_EMAIL, email)
+            putString(KEY_USER_BIRTH_DATE, trimmedBirthDate)
+        }
+    }
+
+    fun setUserBirthDate(birthDate: String) {
+        val trimmedBirthDate = birthDate.trim()
+        _userBirthDate.value = trimmedBirthDate
+        commitEdit { putString(KEY_USER_BIRTH_DATE, trimmedBirthDate) }
     }
 
     fun setUserProfile(name: String, email: String, apiKey: String, isVerified: Boolean = _isGeminiApiVerified.value) {
@@ -132,12 +158,12 @@ class AppPreferences private constructor(context: Context) {
         _userEmail.value = email
         _geminiApiKey.value = trimmedKey
         _isGeminiApiVerified.value = verifiedFlag
-        prefs.edit()
-            .putString(KEY_USER_NAME, name)
-            .putString(KEY_USER_EMAIL, email)
-            .putString(KEY_GEMINI_API_KEY, trimmedKey)
-            .putBoolean(KEY_GEMINI_API_VERIFIED, verifiedFlag)
-            .apply()
+        commitEdit {
+            putString(KEY_USER_NAME, name)
+            putString(KEY_USER_EMAIL, email)
+            putString(KEY_GEMINI_API_KEY, trimmedKey)
+            putBoolean(KEY_GEMINI_API_VERIFIED, verifiedFlag)
+        }
     }
 
     fun setGeminiApiKey(apiKey: String, isVerified: Boolean = false) {
@@ -145,33 +171,64 @@ class AppPreferences private constructor(context: Context) {
         val verifiedFlag = trimmedKey.isNotBlank() && isVerified
         _geminiApiKey.value = trimmedKey
         _isGeminiApiVerified.value = verifiedFlag
-        prefs.edit()
-            .putString(KEY_GEMINI_API_KEY, trimmedKey)
-            .putBoolean(KEY_GEMINI_API_VERIFIED, verifiedFlag)
-            .apply()
+        commitEdit {
+            putString(KEY_GEMINI_API_KEY, trimmedKey)
+            putBoolean(KEY_GEMINI_API_VERIFIED, verifiedFlag)
+        }
     }
 
     fun setGeminiApiVerified(verified: Boolean) {
         val effective = verified && _geminiApiKey.value.isNotBlank()
         _isGeminiApiVerified.value = effective
-        prefs.edit().putBoolean(KEY_GEMINI_API_VERIFIED, effective).apply()
+        commitEdit { putBoolean(KEY_GEMINI_API_VERIFIED, effective) }
     }
 
     fun isDatabaseSeeded(): Boolean = prefs.getBoolean(KEY_DB_SEEDED, false)
 
     fun markDatabaseSeeded() {
-        prefs.edit().putBoolean(KEY_DB_SEEDED, true).apply()
+        commitEdit { putBoolean(KEY_DB_SEEDED, true) }
+    }
+
+    fun isLegacyDummyPurged(): Boolean = prefs.getBoolean(KEY_LEGACY_DUMMY_PURGED, false)
+
+    fun markLegacyDummyPurged() {
+        commitEdit { putBoolean(KEY_LEGACY_DUMMY_PURGED, true) }
+    }
+
+    fun isDummySeededOnce(): Boolean = prefs.getBoolean(KEY_DUMMY_SEEDED_ONCE, false)
+
+    fun markDummySeededOnce() {
+        commitEdit { putBoolean(KEY_DUMMY_SEEDED_ONCE, true) }
+    }
+
+    private fun initialSanitizedValue(
+        stored: String?,
+        legacyValues: Set<String>,
+        key: String
+    ): String {
+        if (stored == null) return ""
+        if (!isLegacyDummyPurged() && stored.trim() in legacyValues) {
+            commitEdit { putString(key, "") }
+            return ""
+        }
+        return stored
     }
 
     fun setLoggedIn(loggedIn: Boolean) {
         _isLoggedIn.value = loggedIn
         _isBiometricSessionUnlocked.value = loggedIn
-        prefs.edit().putBoolean(KEY_IS_LOGGED_IN, loggedIn).apply()
+        commitEdit { putBoolean(KEY_IS_LOGGED_IN, loggedIn) }
     }
 
     fun setProfileImagePath(path: String?) {
         _profileImagePath.value = path
-        prefs.edit().putString(KEY_PROFILE_IMAGE_PATH, path).apply()
+        commitEdit {
+            if (path.isNullOrBlank()) {
+                remove(KEY_PROFILE_IMAGE_PATH)
+            } else {
+                putString(KEY_PROFILE_IMAGE_PATH, path)
+            }
+        }
     }
 
     companion object {
@@ -182,12 +239,17 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_NOTIFICATION_ENABLED = "key_notification_enabled"
         private const val KEY_USER_NAME = "key_user_name"
         private const val KEY_USER_EMAIL = "key_user_email"
+        private const val KEY_USER_BIRTH_DATE = "key_user_birth_date"
         private const val KEY_GEMINI_API_KEY = "key_gemini_api_key"
         private const val KEY_GEMINI_API_VERIFIED = "key_gemini_api_verified"
         private const val KEY_DB_SEEDED = "key_db_seeded"
+        private const val KEY_LEGACY_DUMMY_PURGED = "key_legacy_dummy_purged"
+        private const val KEY_DUMMY_SEEDED_ONCE = "key_dummy_seeded_once"
         private const val KEY_IS_LOGGED_IN = "key_is_logged_in"
         private const val KEY_PROFILE_IMAGE_PATH = "key_profile_image_path"
         private const val LEGACY_DUMMY_KEY = "AIzaSyD-a89XkL9102mNqZw53x9Q"
+        private val LEGACY_DUMMY_NAMES = setOf("Damar Pratama", "Damar Prasetyo", "Damar")
+        private val LEGACY_DUMMY_EMAILS = setOf("damar.pratama@email.com", "damar.prasetyo@email.com")
 
         private fun sanitizeStoredApiKey(stored: String): String {
             return if (stored == LEGACY_DUMMY_KEY) "" else stored

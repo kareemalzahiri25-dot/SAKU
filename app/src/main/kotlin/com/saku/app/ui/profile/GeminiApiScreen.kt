@@ -1,5 +1,11 @@
 package com.saku.app.ui.profile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,7 +27,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,6 +42,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,17 +51,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
@@ -71,12 +83,28 @@ import com.saku.app.ui.common.adaptiveHorizontalPadding
 import com.saku.app.ui.theme.LocalSakuColors
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuAmber
+import com.saku.app.ui.theme.SakuAmberBg
 import com.saku.app.ui.theme.SakuDarkGreen
 import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.SakuEmeraldLight
 import com.saku.app.ui.theme.SakuIcons
 import kotlinx.coroutines.launch
 
+private const val GOOGLE_AI_STUDIO_API_KEY_URL = "https://aistudio.google.com/app/apikey"
+
+private sealed interface GeminiConnectionResult {
+    data class NotConnected(val hasSavedKey: Boolean) : GeminiConnectionResult
+    data class Success(val maskedKey: String) : GeminiConnectionResult
+    data class Failure(val message: String, val canRetry: Boolean) : GeminiConnectionResult
+}
+
+private enum class ApiBadgeStatus {
+    NONE,
+    CONNECTED,
+    DISCONNECTED
+}
+
+@Suppress("DEPRECATION")
 @Composable
 fun GeminiApiScreen(
     onNavigateBack: () -> Unit = {},
@@ -86,27 +114,99 @@ fun GeminiApiScreen(
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val context = LocalContext.current
-    val appPreferences = remember { AppPreferences.getInstance(context) }
+    val focusManager = LocalFocusManager.current
+    val clipboardManager = LocalClipboardManager.current
+    val uriHandler = LocalUriHandler.current
+    val appPreferences = remember(context) { AppPreferences.getInstance(context) }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val savedApiKey by appPreferences.geminiApiKey.collectAsState()
     val isApiVerified by appPreferences.isGeminiApiVerified.collectAsState()
 
-    var showApiKeyPopup by remember { mutableStateOf(false) }
+    var draftKey by remember(savedApiKey) { mutableStateOf(savedApiKey) }
+    var isKeyVisible by remember { mutableStateOf(false) }
+    var emptyFieldError by remember { mutableStateOf(false) }
     var isTestingApi by remember { mutableStateOf(false) }
-    var lastCheckMessage by remember(savedApiKey, isApiVerified, isEn) {
+    var revealTestButtonWhenConnected by remember { mutableStateOf(false) }
+    var connectionBadgeStatus by remember {
         mutableStateOf(
-            when {
-                savedApiKey.isBlank() -> if (isEn) "Not Connected" else "Belum Terhubung"
-                isApiVerified -> if (isEn) "Connected & Verified" else "Terhubung & Terverifikasi"
-                else -> if (isEn) "Saved (Tap Check Connection to verify)" else "Tersimpan (Ketuk Cek Koneksi untuk verifikasi)"
-            }
+            if (isApiVerified && savedApiKey.isNotBlank()) ApiBadgeStatus.CONNECTED else ApiBadgeStatus.NONE
         )
     }
-    var lastCheckError by remember { mutableStateOf<String?>(null) }
+    var connectionPopupResult by remember { mutableStateOf<GeminiConnectionResult?>(null) }
 
-    val maskedKey = remember(savedApiKey) { maskApiKey(savedApiKey) }
+    LaunchedEffect(Unit) {
+        if (!isApiVerified) {
+            connectionPopupResult = GeminiConnectionResult.NotConnected(
+                hasSavedKey = savedApiKey.isNotBlank()
+            )
+        }
+    }
+
+    fun syncBadgeOnDraftEdit(nextValue: String) {
+        val trimmed = nextValue.trim()
+        connectionBadgeStatus = if (trimmed.isNotBlank() && isApiVerified && trimmed == savedApiKey.trim()) {
+            ApiBadgeStatus.CONNECTED
+        } else {
+            ApiBadgeStatus.NONE
+        }
+    }
+
+    fun testConnection() {
+        if (isTestingApi) return
+        focusManager.clearFocus()
+
+        val trimmed = draftKey.trim()
+        if (trimmed.isBlank()) {
+            emptyFieldError = true
+            connectionBadgeStatus = ApiBadgeStatus.DISCONNECTED
+            appPreferences.setGeminiApiKey("", isVerified = false)
+            connectionPopupResult = GeminiConnectionResult.Failure(
+                message = if (isEn) {
+                    "Please enter your Gemini API Key first before testing the connection."
+                } else {
+                    "Masukkan API Key Gemini terlebih dahulu sebelum melakukan tes koneksi."
+                },
+                canRetry = false
+            )
+            return
+        }
+
+        emptyFieldError = false
+        isTestingApi = true
+        appPreferences.setGeminiApiKey(trimmed, isVerified = false)
+
+        scope.launch {
+            when (val res = GeminiReceiptService.verifyApiKey(trimmed, isEn)) {
+                is GeminiResult.Success -> {
+                    appPreferences.setGeminiApiVerified(true)
+                    connectionBadgeStatus = ApiBadgeStatus.CONNECTED
+                    revealTestButtonWhenConnected = false
+                    connectionPopupResult = GeminiConnectionResult.Success(
+                        maskedKey = maskApiKey(trimmed) ?: "••••"
+                    )
+                }
+
+                is GeminiResult.Error -> {
+                    appPreferences.setGeminiApiVerified(false)
+                    connectionBadgeStatus = ApiBadgeStatus.DISCONNECTED
+                    revealTestButtonWhenConnected = false
+                    connectionPopupResult = GeminiConnectionResult.Failure(
+                        message = res.message,
+                        canRetry = true
+                    )
+                }
+            }
+            isTestingApi = false
+        }
+    }
+
+    val hasInputKey = draftKey.trim().isNotBlank()
+    val isCurrentKeyConnected = connectionBadgeStatus == ApiBadgeStatus.CONNECTED &&
+        hasInputKey &&
+        draftKey.trim() == savedApiKey.trim()
+    val showTestButton = hasInputKey && (!isCurrentKeyConnected || revealTestButtonWhenConnected || isTestingApi)
 
     SakuAdaptiveFormScaffold(
         includeImePadding = true,
@@ -134,7 +234,7 @@ fun GeminiApiScreen(
                 }
             }
 
-            // 2. Main API Status & Action Card
+            // 2. Clean Direct API Key Form & Conditional Test Connection Card
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     Surface(
@@ -143,263 +243,177 @@ fun GeminiApiScreen(
                         color = sakuColors.cardBg,
                         border = BorderStroke(1.dp, sakuColors.cardBorder)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            // Title & Icon
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            // Title + Connection Status Badge (Check / Cross)
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(sakuColors.iconBoxBg),
-                                    contentAlignment = Alignment.Center
+                                Text(
+                                    text = strings.enterApiKeyBtn,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = sakuColors.textDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                AnimatedVisibility(
+                                    visible = connectionBadgeStatus != ApiBadgeStatus.NONE,
+                                    enter = fadeIn(tween(180)),
+                                    exit = fadeOut(tween(150))
                                 ) {
-                                    Icon(
-                                        painter = painterResource(id = SakuIcons.AiGemini),
-                                        contentDescription = null,
-                                        tint = sakuColors.iconBoxTint,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.geminiApiKeyLabel,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = sakuColors.textDark
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = strings.geminiApiKeyHelper,
-                                        fontSize = 12.sp,
-                                        color = sakuColors.textSecondary,
-                                        lineHeight = 17.sp
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    ApiConnectionStatusBadge(
+                                        status = connectionBadgeStatus,
+                                        isEn = isEn
                                     )
                                 }
                             }
 
-                            // Masked Saved Key Summary
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(sakuColors.trackBg)
-                                    .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.Key),
-                                    contentDescription = null,
-                                    tint = sakuColors.textSecondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (isEn) "Saved Key" else "API Key Tersimpan",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = sakuColors.textSecondary
-                                    )
-                                    Text(
-                                        text = maskedKey ?: if (isEn) "No API key added yet" else "Belum ada API Key",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (maskedKey != null) sakuColors.textDark else sakuColors.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                            Spacer(modifier = Modifier.size(14.dp))
 
-                            // Status Banner
-                            val isStatusPositive = savedApiKey.isNotBlank() && isApiVerified && lastCheckError == null
-                            val isStatusError = lastCheckError != null
-                            val statusBg = when {
-                                isStatusPositive -> if (sakuColors.isDark) SakuEmerald.copy(alpha = 0.16f) else Color(0xFFECFDF5)
-                                isStatusError -> sakuColors.logoutBg
-                                else -> if (sakuColors.isDark) SakuAmber.copy(alpha = 0.14f) else Color(0xFFFFF7ED)
-                            }
-                            val statusBorder = when {
-                                isStatusPositive -> SakuEmerald.copy(alpha = 0.45f)
-                                isStatusError -> sakuColors.logoutBorder
-                                else -> SakuAmber.copy(alpha = 0.45f)
-                            }
-                            val statusDot = when {
-                                isStatusPositive -> SakuEmerald
-                                isStatusError -> sakuColors.logoutText
-                                else -> SakuAmber
-                            }
-                            val statusTextColor = when {
-                                isStatusPositive -> if (sakuColors.isDark) SakuEmeraldLight else SakuDarkGreen
-                                isStatusError -> sakuColors.logoutText
-                                else -> if (sakuColors.isDark) Color(0xFFFBBF24) else Color(0xFF9A3412)
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(statusBg)
-                                    .border(1.dp, statusBorder, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(statusDot)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Status: ${lastCheckError ?: lastCheckMessage}",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = statusTextColor,
-                                    lineHeight = 17.sp
-                                )
-                            }
-
-                            // Primary Button: Opens API Key Input Popup
-                            Button(
-                                onClick = { showApiKeyPopup = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = sakuColors.chipActiveBg,
-                                    contentColor = sakuColors.chipActiveText
-                                )
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.Key),
-                                    contentDescription = null,
-                                    tint = sakuColors.chipActiveText,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (savedApiKey.isBlank()) strings.enterApiKeyBtn else strings.updateApiKeyBtn,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            // Check Button right below: Tests if the saved API Key actually works
-                            val canCheck = savedApiKey.isNotBlank() && !isTestingApi
-                            OutlinedButton(
-                                onClick = {
-                                    isTestingApi = true
-                                    lastCheckError = null
-                                    scope.launch {
-                                        when (val res = GeminiReceiptService.verifyApiKey(savedApiKey, isEn)) {
-                                            is GeminiResult.Success -> {
-                                                appPreferences.setGeminiApiVerified(true)
-                                                lastCheckError = null
-                                                lastCheckMessage = if (isEn) "Connected & Verified" else "Terhubung & Terverifikasi"
-                                                snackbarHostState.showSnackbar(
-                                                    if (isEn) "Gemini API key works properly!"
-                                                    else "API Key Gemini aktif dan berfungsi dengan baik!"
-                                                )
-                                            }
-                                            is GeminiResult.Error -> {
-                                                appPreferences.setGeminiApiVerified(false)
-                                                lastCheckError = res.message
-                                                snackbarHostState.showSnackbar(res.message)
-                                            }
+                            // Direct Form Input (without redundant "Gemini API Key" label)
+                            SakuProfileTextField(
+                                label = null,
+                                value = draftKey,
+                                onValueChange = {
+                                    draftKey = it
+                                    if (emptyFieldError && it.isNotBlank()) emptyFieldError = false
+                                    syncBadgeOnDraftEdit(it)
+                                },
+                                placeholder = strings.geminiApiKeyPlaceholder,
+                                leadingIconRes = SakuIcons.Key,
+                                isError = emptyFieldError,
+                                errorMessage = if (emptyFieldError) {
+                                    if (isEn) "API Key cannot be empty" else "API Key tidak boleh kosong"
+                                } else null,
+                                visualTransformation = if (isKeyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (draftKey.trim().isNotBlank()) {
+                                            testConnection()
+                                        } else {
+                                            focusManager.clearFocus()
                                         }
-                                        isTestingApi = false
+                                    }
+                                ),
+                                onFocusChange = { focused ->
+                                    if (focused && connectionBadgeStatus == ApiBadgeStatus.CONNECTED) {
+                                        revealTestButtonWhenConnected = true
                                     }
                                 },
-                                enabled = canCheck,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .alpha(if (canCheck || isTestingApi) 1f else 0.5f),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (canCheck || isTestingApi) sakuColors.secondary else sakuColors.border
-                                ),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = sakuColors.trackBg,
-                                    contentColor = sakuColors.textDark,
-                                    disabledContainerColor = sakuColors.trackBg,
-                                    disabledContentColor = sakuColors.textSecondary
-                                )
-                            ) {
-                                if (isTestingApi) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = sakuColors.secondary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (isEn) "Checking connection..." else "Memeriksa koneksi...",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                } else {
-                                    Icon(
-                                        painter = painterResource(id = SakuIcons.Flash),
-                                        contentDescription = null,
-                                        tint = if (canCheck) sakuColors.secondary else sakuColors.textMuted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.testConnectionBtn,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-
-                            if (savedApiKey.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 44.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(sakuColors.logoutBg)
-                                        .border(1.dp, sakuColors.logoutBorder, RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            appPreferences.setGeminiApiKey("", isVerified = false)
-                                            lastCheckError = null
-                                            lastCheckMessage = if (isEn) "Not Connected" else "Belum Terhubung"
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    if (isEn) "API Key removed" else "API Key dihapus"
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (draftKey.isEmpty()) {
+                                            IconButton(
+                                                onClick = {
+                                                    val clipText = clipboardManager.getText()?.text?.trim().orEmpty()
+                                                    if (clipText.isNotBlank()) {
+                                                        draftKey = clipText
+                                                        emptyFieldError = false
+                                                        syncBadgeOnDraftEdit(clipText)
+                                                    }
+                                                },
+                                                modifier = Modifier.size(44.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(id = SakuIcons.Paste),
+                                                    contentDescription = if (isEn) "Paste API Key" else "Tempel API Key",
+                                                    tint = sakuColors.textSecondary,
+                                                    modifier = Modifier.size(17.dp)
                                                 )
                                             }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        } else {
+                                            IconButton(
+                                                onClick = {
+                                                    val hadSavedKey = savedApiKey.isNotBlank()
+                                                    draftKey = ""
+                                                    emptyFieldError = false
+                                                    connectionBadgeStatus = ApiBadgeStatus.NONE
+                                                    revealTestButtonWhenConnected = false
+                                                    if (hadSavedKey) {
+                                                        appPreferences.setGeminiApiKey("", isVerified = false)
+                                                        scope.launch {
+                                                            snackbarHostState.showSnackbar(
+                                                                if (isEn) "API Key removed." else "API Key dihapus."
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.size(44.dp)
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(id = SakuIcons.Delete),
+                                                    contentDescription = if (isEn) "Clear API Key" else "Kosongkan API Key",
+                                                    tint = sakuColors.logoutText,
+                                                    modifier = Modifier.size(17.dp)
+                                                )
+                                            }
+                                        }
+
+                                        IconButton(
+                                            onClick = { isKeyVisible = !isKeyVisible },
+                                            modifier = Modifier.size(44.dp)
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(id = if (isKeyVisible) SakuIcons.EyeOff else SakuIcons.Eye),
+                                                contentDescription = if (isKeyVisible) strings.hidePasswordDesc else strings.showPasswordDesc,
+                                                tint = sakuColors.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+
+                            // Conditional Primary Button: Tes Koneksi
+                            // Hidden when the current key is already verified unless the user taps/focuses the form.
+                            AnimatedVisibility(
+                                visible = showTestButton,
+                                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                                exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                            ) {
+                                Box(modifier = Modifier.padding(top = 16.dp)) {
+                                    Button(
+                                        onClick = { testConnection() },
+                                        enabled = !isTestingApi,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 50.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = sakuColors.chipActiveBg,
+                                            contentColor = sakuColors.chipActiveText,
+                                            disabledContainerColor = sakuColors.chipActiveBg.copy(alpha = 0.7f),
+                                            disabledContentColor = sakuColors.chipActiveText
+                                        )
                                     ) {
-                                        Icon(
-                                            painter = painterResource(id = SakuIcons.Delete),
-                                            contentDescription = null,
-                                            tint = sakuColors.logoutText,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Text(
-                                            text = strings.clearApiKeyBtn,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = sakuColors.logoutText
-                                        )
+                                        if (isTestingApi) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp,
+                                                color = sakuColors.chipActiveText
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = if (isEn) "Testing connection..." else "Menguji koneksi...",
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        } else {
+                                            Text(
+                                                text = strings.testConnectionBtn,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -408,7 +422,7 @@ fun GeminiApiScreen(
                 }
             }
 
-            // 3. Concise Usage Guide Card
+            // 3. Reconstructed Google AI Studio Action Card & Concise Setup Steps
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     Surface(
@@ -419,30 +433,120 @@ fun GeminiApiScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Text(
-                                text = if (isEn) "HOW TO SETUP" else "CARA PENGATURAN",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = sakuColors.textSecondary,
-                                letterSpacing = 0.8.sp
-                            )
-                            GuideStepItem(
-                                number = "1",
-                                text = if (isEn) "Tap \"Enter API Key\" and paste your Gemini key from Google AI Studio."
-                                else "Ketuk \"Masukkan API Key\" lalu tempel API Key dari Google AI Studio."
-                            )
-                            GuideStepItem(
-                                number = "2",
-                                text = if (isEn) "Save the key, then tap \"Check API Connection\" below to verify it works."
-                                else "Simpan key, lalu tekan tombol \"Cek Koneksi API\" di bawahnya untuk memastikan key berfungsi."
-                            )
-                            GuideStepItem(
-                                number = "3",
-                                text = if (isEn) "Once verified, switch to the Gemini engine in Scan Receipt for AI extraction."
-                                else "Setelah terverifikasi, pilih mode Gemini di halaman Scan Struk untuk ekstraksi otomatis."
-                            )
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = sakuColors.surfaceVariant,
+                                border = BorderStroke(1.dp, sakuColors.border)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(sakuColors.iconBoxBg)
+                                                .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(id = SakuIcons.Key),
+                                                contentDescription = null,
+                                                tint = sakuColors.iconBoxTint,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isEn) "Get Key in Google AI Studio" else "Ambil Key di Google AI Studio",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = sakuColors.textDark
+                                            )
+                                            Text(
+                                                text = if (isEn) {
+                                                    "Create a free Gemini API Key from your Google account, then paste it above."
+                                                } else {
+                                                    "Buat API Key gratis dari akun Google Anda, lalu salin ke kolom di atas."
+                                                },
+                                                fontSize = 12.sp,
+                                                color = sakuColors.textSecondary,
+                                                lineHeight = 17.sp
+                                            )
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 44.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(sakuColors.cardBg)
+                                            .border(1.dp, sakuColors.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                            .clickable(role = Role.Button) {
+                                                try {
+                                                    uriHandler.openUri(GOOGLE_AI_STUDIO_API_KEY_URL)
+                                                } catch (_: Exception) {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar(
+                                                            if (isEn) "Could not open browser" else "Tidak dapat membuka browser"
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isEn) "Open Google AI Studio" else "Buka Google AI Studio",
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = sakuColors.primary
+                                            )
+                                            Icon(
+                                                painter = painterResource(id = SakuIcons.LinkExt),
+                                                contentDescription = null,
+                                                tint = sakuColors.primary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                GuideStepItem(
+                                    number = "1",
+                                    text = if (isEn) "Select \"Create API key\" in Google AI Studio and copy the key."
+                                    else "Pilih \"Create API key\" di AI Studio lalu salin kuncinya."
+                                )
+                                GuideStepItem(
+                                    number = "2",
+                                    text = if (isEn) "Paste the key above and tap \"Test Connection\"."
+                                    else "Tempel key di atas lalu ketuk tombol \"Tes Koneksi\"."
+                                )
+                                GuideStepItem(
+                                    number = "3",
+                                    text = if (isEn) "A green check badge confirms AI receipt scanning is ready."
+                                    else "Badge centang menandakan fitur scan struk AI siap dipakai."
+                                )
+                            }
                         }
                     }
                 }
@@ -450,194 +554,247 @@ fun GeminiApiScreen(
         }
     }
 
-    if (showApiKeyPopup) {
-        GeminiApiKeyPopupDialog(
-            initialKey = savedApiKey,
-            onDismiss = { showApiKeyPopup = false },
-            onSave = { enteredKey ->
-                val trimmed = enteredKey.trim()
-                appPreferences.setGeminiApiKey(trimmed, isVerified = false)
-                lastCheckError = null
-                lastCheckMessage = if (trimmed.isBlank()) {
-                    if (isEn) "Not Connected" else "Belum Terhubung"
-                } else {
-                    if (isEn) "Saved (Tap Check Connection to verify)" else "Tersimpan (Ketuk Cek Koneksi untuk verifikasi)"
-                }
-                showApiKeyPopup = false
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        if (trimmed.isBlank()) {
-                            if (isEn) "API Key removed" else "API Key dihapus"
-                        } else {
-                            strings.apiKeySavedSuccess
-                        }
-                    )
-                }
+    connectionPopupResult?.let { result ->
+        GeminiConnectionResultDialog(
+            result = result,
+            isEn = isEn,
+            onDismiss = { connectionPopupResult = null },
+            onRetry = {
+                connectionPopupResult = null
+                testConnection()
             }
         )
     }
 }
 
 @Composable
-private fun GeminiApiKeyPopupDialog(
-    initialKey: String,
+private fun GeminiConnectionResultDialog(
+    result: GeminiConnectionResult,
+    isEn: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit
+    onRetry: () -> Unit
 ) {
-    val sakuColors = LocalSakuColors.current
-    val strings = LocalAppStrings.current
-    val isEn = strings == EnglishStrings
-    val clipboardManager = LocalClipboardManager.current
-
-    var draftKey by remember(initialKey) { mutableStateOf(initialKey) }
-    var isVisible by remember { mutableStateOf(false) }
-    var emptyError by remember { mutableStateOf(false) }
-
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .padding(horizontal = 20.dp)
-                .widthIn(max = 460.dp)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = sakuColors.surface,
-            border = BorderStroke(1.dp, sakuColors.border),
-            shadowElevation = 8.dp
+        GeminiConnectionResultCard(
+            result = result,
+            isEn = isEn,
+            onDismiss = onDismiss,
+            onRetry = onRetry
+        )
+    }
+}
+
+@Composable
+private fun GeminiConnectionResultCard(
+    result: GeminiConnectionResult,
+    isEn: Boolean,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val isSuccess = result is GeminiConnectionResult.Success
+    val isNotConnected = result is GeminiConnectionResult.NotConnected
+
+    val iconBg = when {
+        isSuccess && sakuColors.isDark -> SakuEmerald.copy(alpha = 0.18f)
+        isSuccess -> Color(0xFFECFDF5)
+        isNotConnected && sakuColors.isDark -> SakuAmber.copy(alpha = 0.16f)
+        isNotConnected -> SakuAmberBg
+        else -> sakuColors.logoutBg
+    }
+    val iconBorder = when {
+        isSuccess -> SakuEmerald.copy(alpha = 0.4f)
+        isNotConnected -> SakuAmber.copy(alpha = 0.45f)
+        else -> sakuColors.logoutBorder
+    }
+    val successTint = if (sakuColors.isDark) SakuEmeraldLight else SakuDarkGreen
+    val notConnectedTint = if (sakuColors.isDark) Color(0xFFFBBF24) else SakuAmber
+
+    Surface(
+        modifier = Modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = sakuColors.surface,
+        border = BorderStroke(1.dp, sakuColors.border),
+        shadowElevation = 8.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(iconBg)
+                    .border(1.dp, iconBorder, CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = strings.apiKeyPopupTitle,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title
+                when {
+                    isSuccess -> Icon(
+                        painter = painterResource(id = SakuIcons.Check),
+                        contentDescription = null,
+                        tint = successTint,
+                        modifier = Modifier.size(26.dp)
                     )
-                    Text(
-                        text = strings.apiKeyPopupSubtitle,
-                        fontSize = 12.5.sp,
-                        color = sakuColors.textSecondary,
-                        lineHeight = 18.sp
+
+                    isNotConnected -> Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = notConnectedTint,
+                        modifier = Modifier.size(28.dp)
+                    )
+
+                    else -> Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = sakuColors.logoutText,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
+            }
 
-                SakuProfileTextField(
-                    label = strings.geminiApiKeyLabel,
-                    value = draftKey,
-                    onValueChange = {
-                        draftKey = it
-                        if (emptyError && it.isNotBlank()) emptyError = false
-                    },
-                    placeholder = strings.geminiApiKeyPlaceholder,
-                    leadingIconRes = SakuIcons.Key,
-                    isError = emptyError,
-                    errorMessage = if (emptyError) {
-                        if (isEn) "Please enter a Gemini API Key" else "Masukkan Gemini API Key terlebih dahulu"
-                    } else null,
-                    visualTransformation = if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Done
-                    ),
-                    trailingContent = {
-                        IconButton(
-                            onClick = { isVisible = !isVisible },
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = if (isVisible) SakuIcons.EyeOff else SakuIcons.Eye),
-                                contentDescription = if (isVisible) strings.hidePasswordDesc else strings.showPasswordDesc,
-                                tint = sakuColors.textSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = when (result) {
+                        is GeminiConnectionResult.Success -> {
+                            if (isEn) "Connection Successful" else "Koneksi Berhasil"
                         }
-                    }
+
+                        is GeminiConnectionResult.NotConnected -> {
+                            if (isEn) "API Not Connected" else "API Belum Terhubung"
+                        }
+
+                        is GeminiConnectionResult.Failure -> {
+                            if (isEn) "Connection Failed" else "Koneksi Gagal"
+                        }
+                    },
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.title,
+                    textAlign = TextAlign.Center
                 )
 
-                // Quick Clipboard Paste & Clear Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                val clipText = clipboardManager.getText()?.text?.trim().orEmpty()
-                                if (clipText.isNotBlank()) {
-                                    draftKey = clipText
-                                    emptyError = false
-                                }
-                            },
-                        color = sakuColors.trackBg,
-                        border = BorderStroke(1.dp, sakuColors.border),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Paste),
-                                contentDescription = null,
-                                tint = sakuColors.textDark,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = if (isEn) "Paste" else "Tempel",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark
-                            )
-                        }
-                    }
-
-                    if (draftKey.isNotBlank()) {
-                        Surface(
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { draftKey = "" },
-                            color = sakuColors.logoutBg,
-                            border = BorderStroke(1.dp, sakuColors.logoutBorder),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.Delete),
-                                    contentDescription = null,
-                                    tint = sakuColors.logoutText,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isEn) "Clear" else "Kosongkan",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.logoutText
-                                )
+                Text(
+                    text = when (result) {
+                        is GeminiConnectionResult.Success -> {
+                            if (isEn) {
+                                "Your Gemini API Key is active and verified. AI receipt scanning is ready to use."
+                            } else {
+                                "Gemini API Key aktif dan terverifikasi. Fitur Scan Struk AI siap digunakan."
                             }
                         }
+
+                        is GeminiConnectionResult.NotConnected -> {
+                            if (result.hasSavedKey) {
+                                if (isEn) {
+                                    "Your API Key is saved, but not verified yet. Tap \"Test Connection\" to activate AI scanning."
+                                } else {
+                                    "API Key Anda sudah tersimpan, tetapi belum terverifikasi. Ketuk \"Tes Koneksi\" untuk mengaktifkan fitur scan AI."
+                                }
+                            } else {
+                                if (isEn) {
+                                    "Enter your Gemini API Key first to access the AI receipt scanning feature."
+                                } else {
+                                    "Masukkan API Key Gemini Anda terlebih dahulu untuk mengakses fitur scan dengan AI."
+                                }
+                            }
+                        }
+
+                        is GeminiConnectionResult.Failure -> result.message
+                    },
+                    fontSize = 13.sp,
+                    color = sakuColors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 19.sp
+                )
+            }
+
+            val (primaryLabel, primaryAction, secondaryAction) = when (result) {
+                is GeminiConnectionResult.Success -> Triple(
+                    if (isEn) "Done" else "Selesai",
+                    onDismiss,
+                    null
+                )
+
+                is GeminiConnectionResult.NotConnected -> {
+                    if (result.hasSavedKey) {
+                        Triple(
+                            if (isEn) "Test Connection" else "Tes Koneksi",
+                            onRetry,
+                            (if (isEn) "Close" else "Tutup") to onDismiss
+                        )
+                    } else {
+                        Triple(
+                            if (isEn) "Enter API Key" else "Isi API Key",
+                            onDismiss,
+                            null
+                        )
                     }
                 }
 
-                // Dialog Actions
+                is GeminiConnectionResult.Failure -> {
+                    if (result.canRetry) {
+                        Triple(
+                            if (isEn) "Try Again" else "Coba Lagi",
+                            onRetry,
+                            (if (isEn) "Edit Key" else "Perbaiki Key") to onDismiss
+                        )
+                    } else {
+                        Triple(
+                            if (isEn) "Enter API Key" else "Isi API Key",
+                            onDismiss,
+                            null
+                        )
+                    }
+                }
+            }
+
+            if (result is GeminiConnectionResult.Success) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.trackBg)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.Key),
+                        contentDescription = null,
+                        tint = sakuColors.textSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "API Key: ${result.maskedKey}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sakuColors.textDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (secondaryAction != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = onDismiss,
+                        onClick = secondaryAction.second,
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 46.dp),
@@ -645,26 +802,20 @@ private fun GeminiApiKeyPopupDialog(
                         border = BorderStroke(1.dp, sakuColors.border),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = sakuColors.surface,
-                            contentColor = sakuColors.textSecondary
+                            contentColor = sakuColors.textDark
                         )
                     ) {
                         Text(
-                            text = strings.cancel,
+                            text = secondaryAction.first,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
 
                     Button(
-                        onClick = {
-                            if (draftKey.trim().isEmpty()) {
-                                emptyError = true
-                            } else {
-                                onSave(draftKey)
-                            }
-                        },
+                        onClick = primaryAction,
                         modifier = Modifier
-                            .weight(1.3f)
+                            .weight(1f)
                             .heightIn(min = 46.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -673,14 +824,83 @@ private fun GeminiApiKeyPopupDialog(
                         )
                     ) {
                         Text(
-                            text = strings.saveApiKeyBtn,
+                            text = primaryLabel,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
+            } else {
+                Button(
+                    onClick = primaryAction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = sakuColors.chipActiveBg,
+                        contentColor = sakuColors.chipActiveText
+                    )
+                ) {
+                    Text(
+                        text = primaryLabel,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ApiConnectionStatusBadge(
+    status: ApiBadgeStatus,
+    isEn: Boolean
+) {
+    val sakuColors = LocalSakuColors.current
+    val isConnected = status == ApiBadgeStatus.CONNECTED
+    val bgColor = when {
+        isConnected && sakuColors.isDark -> SakuEmerald.copy(alpha = 0.18f)
+        isConnected -> Color(0xFFECFDF5)
+        else -> sakuColors.logoutBg
+    }
+    val borderColor = if (isConnected) SakuEmerald.copy(alpha = 0.45f) else sakuColors.logoutBorder
+    val contentTint = when {
+        isConnected && sakuColors.isDark -> SakuEmeraldLight
+        isConnected -> SakuDarkGreen
+        else -> sakuColors.logoutText
+    }
+    val label = when {
+        isConnected && isEn -> "Connected"
+        isConnected -> "Terhubung"
+        isEn -> "Not Connected"
+        else -> "Tidak Terhubung"
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            painter = painterResource(id = if (isConnected) SakuIcons.Check else SakuIcons.Close),
+            contentDescription = null,
+            tint = contentTint,
+            modifier = Modifier.size(if (isConnected) 13.dp else 12.dp)
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = contentTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -738,5 +958,62 @@ private fun GeminiApiScreenPreview() {
 private fun GeminiApiScreenDarkPreview() {
     SAKUTheme(darkTheme = true) {
         GeminiApiScreen()
+    }
+}
+
+@Preview(name = "Gemini Popup - Not Connected", showBackground = true, backgroundColor = 0xFF1F2937)
+@Composable
+private fun GeminiNotConnectedPopupPreview() {
+    SAKUTheme(darkTheme = false) {
+        Box(
+            modifier = Modifier.padding(vertical = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GeminiConnectionResultCard(
+                result = GeminiConnectionResult.NotConnected(hasSavedKey = false),
+                isEn = false,
+                onDismiss = {},
+                onRetry = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Gemini Result Popup - Success", showBackground = true, backgroundColor = 0xFF1F2937)
+@Composable
+private fun GeminiConnectionSuccessPopupPreview() {
+    SAKUTheme(darkTheme = false) {
+        Box(
+            modifier = Modifier.padding(vertical = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GeminiConnectionResultCard(
+                result = GeminiConnectionResult.Success(maskedKey = "••••••"),
+                isEn = false,
+                onDismiss = {},
+                onRetry = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Gemini Result Popup - Failure", showBackground = true, backgroundColor = 0xFF1F2937)
+@Composable
+private fun GeminiConnectionFailurePopupPreview() {
+    SAKUTheme(darkTheme = false) {
+        Box(
+            modifier = Modifier.padding(vertical = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            GeminiConnectionResultCard(
+                result = GeminiConnectionResult.Failure(
+                    message = "API Key tidak valid atau belum memiliki akses Gemini API.",
+                    canRetry = true
+                ),
+                isEn = false,
+                onDismiss = {},
+                onRetry = {}
+            )
+        }
     }
 }

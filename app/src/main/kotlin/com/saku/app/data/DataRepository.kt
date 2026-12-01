@@ -10,6 +10,9 @@ import com.saku.app.data.local.SakuDatabase
 import com.saku.app.data.local.toEntity
 import com.saku.app.data.local.toModel
 import com.saku.app.data.preference.AppPreferences
+import com.saku.app.data.seed.DummyReceiptImageGenerator
+import com.saku.app.data.seed.SakuDummyDataFactory
+import com.saku.app.data.seed.SakuDummyDataset
 import com.saku.app.ui.theme.SakuAmber
 import com.saku.app.ui.theme.SakuAmberBg
 import com.saku.app.ui.theme.SakuBlue
@@ -33,6 +36,7 @@ import java.io.OutputStreamWriter
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
@@ -47,7 +51,7 @@ interface DataRepository {
         amount: Long,
         isExpense: Boolean,
         categoryType: CategoryType = CategoryType.GENERAL,
-        pocketName: String = "Kebutuhan Pokok",
+        pocketName: String = "",
         dateText: String = SakuDateUtils.currentFormattedDateTime(),
         notes: String = "",
         method: String = "Manual"
@@ -58,7 +62,7 @@ interface DataRepository {
         amount: Long,
         isExpense: Boolean,
         categoryType: CategoryType = CategoryType.GENERAL,
-        pocketName: String = "Kebutuhan Pokok",
+        pocketName: String = "",
         dateText: String = SakuDateUtils.currentFormattedDateTime(),
         notes: String = "",
         method: String = "Manual",
@@ -199,6 +203,10 @@ interface DataRepository {
 
     fun updateUserName(name: String)
 
+    fun seedDummyData(replaceExisting: Boolean = false) {}
+
+    fun clearAllData() {}
+
     fun exportTransactionsCsv(
         context: Context,
         transactions: List<TransactionItem>? = null,
@@ -209,43 +217,59 @@ interface DataRepository {
 class DefaultDataRepository internal constructor(
     private val dao: SakuDao? = null,
     private val prefs: AppPreferences? = null,
-    private val clockMillis: () -> Long = { System.currentTimeMillis() }
+    private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val appContext: Context? = null
 ) : DataRepository {
 
     private val dbDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val dbScope = CoroutineScope(SupervisorJob() + dbDispatcher)
 
-    private var currentUserName = prefs?.userName?.value ?: "Damar Pratama"
+    private var currentUserName = prefs?.userName?.value ?: ""
+    private val idSequence = AtomicLong(0L)
 
     // Master Pockets
-    private val _pocketsList = MutableStateFlow(defaultSeedPockets())
+    private val _pocketsList = MutableStateFlow<List<PocketDetailItem>>(emptyList())
 
-    // Master Transactions (aligned 1:1 with pocket spent totals for Nov 2026)
-    private val _transactionsList = MutableStateFlow(defaultSeedTransactions())
+    // Master Transactions
+    private val _transactionsList = MutableStateFlow<List<TransactionItem>>(emptyList())
 
     // Master Assets
-    private val _assetsList = MutableStateFlow(defaultSeedAssets())
+    private val _assetsList = MutableStateFlow<List<AssetItem>>(emptyList())
 
     init {
         if (dao != null) {
             runBlocking(Dispatchers.IO) {
-                val existingPockets = dao.getAllPockets()
-                val existingTxs = dao.getAllTransactions()
-                val existingAssets = dao.getAllAssets()
-                val alreadySeeded = prefs?.isDatabaseSeeded() == true ||
-                    existingPockets.isNotEmpty() || existingTxs.isNotEmpty() || existingAssets.isNotEmpty()
-
-                if (!alreadySeeded) {
-                    dao.upsertPockets(_pocketsList.value.mapIndexed { idx, p -> p.toEntity(idx) })
-                    dao.upsertTransactions(_transactionsList.value.map { it.toEntity() })
-                    dao.upsertAssets(_assetsList.value.mapIndexed { idx, a -> a.toEntity(idx) })
-                    prefs?.markDatabaseSeeded()
-                } else {
-                    _pocketsList.value = existingPockets.map { it.toModel() }
-                    _transactionsList.value = existingTxs.map { it.toModel() }
-                    _assetsList.value = existingAssets.map { it.toModel() }
-                    prefs?.markDatabaseSeeded()
+                if (prefs != null && !prefs.isLegacyDummyPurged()) {
+                    dao.deletePocketsByIds(LEGACY_POCKET_IDS)
+                    dao.deleteTransactionsByIds(LEGACY_TRANSACTION_IDS)
+                    dao.deleteAssetsByIds(LEGACY_ASSET_IDS)
+                    prefs.markLegacyDummyPurged()
                 }
+                var existingPockets = dao.getAllPockets()
+                var existingTxs = dao.getAllTransactions()
+                var existingAssets = dao.getAllAssets()
+
+                val isDbEmpty = existingPockets.isEmpty() && existingTxs.isEmpty() && existingAssets.isEmpty()
+                if (isDbEmpty && prefs != null && !prefs.isDummySeededOnce()) {
+                    val seeded = createSeededDataset()
+                    dao.replaceAllData(
+                        pockets = seeded.pockets.mapIndexed { idx, item -> item.toEntity(idx) },
+                        transactions = seeded.transactions.map { it.toEntity() },
+                        assets = seeded.assets.mapIndexed { idx, item -> item.toEntity(idx) }
+                    )
+                    applyDemoProfileIfBlank(seeded)
+                    prefs.markDummySeededOnce()
+                    existingPockets = dao.getAllPockets()
+                    existingTxs = dao.getAllTransactions()
+                    existingAssets = dao.getAllAssets()
+                } else if (!isDbEmpty && prefs != null && !prefs.isDummySeededOnce()) {
+                    prefs.markDummySeededOnce()
+                }
+
+                _pocketsList.value = existingPockets.map { it.toModel() }
+                _transactionsList.value = existingTxs.map { it.toModel() }
+                _assetsList.value = existingAssets.map { it.toModel() }
+                prefs?.markDatabaseSeeded()
             }
         }
     }
@@ -359,7 +383,7 @@ class DefaultDataRepository internal constructor(
     private fun buildAssetsOverview(): AssetsOverviewData {
         val assets = _assetsList.value
         val total = assets.sumOf { it.amount.coerceAtLeast(0L) }
-        val itemShares = computePercentages(assets.map { it.amount })
+        val itemShares = computeSharePercentages(assets.map { it.amount })
         val updatedAssets = assets.mapIndexed { index, asset ->
             asset.copy(sharePercent = itemShares[index])
         }
@@ -371,7 +395,7 @@ class DefaultDataRepository internal constructor(
         ).map { assetClass ->
             assets.filter { it.assetClass == assetClass }.sumOf { it.amount.coerceAtLeast(0L) }
         }
-        val classShares = computePercentages(classTotals)
+        val classShares = computeSharePercentages(classTotals)
 
         val (currentYear, currentMonth) = SakuDateUtils.yearMonthOf(clockMillis())
         val monthTxs = _transactionsList.value.filter {
@@ -396,36 +420,6 @@ class DefaultDataRepository internal constructor(
             tunaiShare = classShares[3],
             assets = updatedAssets
         )
-    }
-
-    private fun computePercentages(amounts: List<Long>): List<Int> {
-        if (amounts.isEmpty()) return emptyList()
-        val positive = amounts.map { it.coerceAtLeast(0L) }
-        val total = positive.sum()
-        if (total <= 0L) return positive.map { 0 }
-
-        val exacts = positive.map { it.toDouble() * 100.0 / total.toDouble() }
-        val floors = exacts.map { it.toInt() }.toMutableList()
-        val remainingPoints = (100 - floors.sum()).coerceAtLeast(0)
-        val rankedIndices = exacts.indices.sortedWith(
-            compareByDescending<Int> { exacts[it] - floors[it] }
-                .thenByDescending { positive[it] }
-                .thenBy { it }
-        )
-        for (i in 0 until minOf(remainingPoints, rankedIndices.size)) {
-            floors[rankedIndices[i]] += 1
-        }
-        return floors
-    }
-
-    private fun computePocketStatus(spent: Long, limit: Long): Triple<String, Color, Color> {
-        val ratio = if (limit > 0) spent.toFloat() / limit.toFloat() else 0f
-        val percent = (ratio * 100).toInt().coerceAtLeast(0)
-        return when {
-            ratio >= 1.0f -> Triple("Overbudget", Color(0xFFDC2626), Color(0xFFFFE4E6))
-            ratio >= 0.8f -> Triple("Waspada ($percent%)", Color(0xFFD97706), Color(0xFFFEF3C7))
-            else -> Triple("Aman ($percent%)", SakuEmerald, Color(0xFFE8F8F2))
-        }
     }
 
     private fun adjustPocketSpent(
@@ -565,7 +559,7 @@ class DefaultDataRepository internal constructor(
         assetId: String,
         receiptImagePath: String?
     ) {
-        val newId = "tx_${System.currentTimeMillis()}_${(_transactionsList.value.size + 1)}"
+        val newId = "tx_${System.currentTimeMillis()}_${idSequence.incrementAndGet()}"
         val absAmount = abs(amount)
         val signedAmount = if (isExpense) -absAmount else absAmount
         val resolvedAssetId = resolveTargetAssetId(assetId)
@@ -697,7 +691,7 @@ class DefaultDataRepository internal constructor(
         alertEnabled: Boolean,
         resetCycle: String
     ) {
-        val newId = "p_${System.currentTimeMillis()}"
+        val newId = "p_${System.currentTimeMillis()}_${idSequence.incrementAndGet()}"
         val safeLimit = limit.coerceAtLeast(0L)
         val (statusText, statusColor, statusBg) = computePocketStatus(0L, safeLimit)
         val newPocket = PocketDetailItem(
@@ -791,12 +785,8 @@ class DefaultDataRepository internal constructor(
     }
 
     private fun assetClassStyle(assetClass: AssetClass): Quad<Color, Color, Color, Color> {
-        return when (assetClass) {
-            AssetClass.CASH -> Quad(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFF2563EB), Color(0xFFEFF6FF))
-            AssetClass.EMERGENCY -> Quad(SakuEmerald, Color(0xFFECFDF5), SakuEmerald, Color(0xFFECFDF5))
-            AssetClass.INVESTMENT -> Quad(Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFD97706), Color(0xFFFEF3C7))
-            AssetClass.CASH_RESERVE -> Quad(Color(0xFF7C3AED), Color(0xFFF5F3FF), Color(0xFF7C3AED), Color(0xFFF5F3FF))
-        }
+        val (accent, bg) = assetClassColors(assetClass)
+        return Quad(accent, bg, accent, bg)
     }
 
     override fun addAsset(
@@ -844,7 +834,7 @@ class DefaultDataRepository internal constructor(
         isLiquid: Boolean,
         includeInBalance: Boolean
     ) {
-        val newId = "a_${System.currentTimeMillis()}"
+        val newId = "a_${System.currentTimeMillis()}_${idSequence.incrementAndGet()}"
         val (badgeColor, badgeBg, accentColor, bgColor) = assetClassStyle(assetClass)
 
         val newAsset = AssetItem(
@@ -945,6 +935,85 @@ class DefaultDataRepository internal constructor(
         recomputeState()
     }
 
+    override fun seedDummyData(replaceExisting: Boolean) {
+        val hasExisting = _pocketsList.value.isNotEmpty() ||
+            _transactionsList.value.isNotEmpty() ||
+            _assetsList.value.isNotEmpty()
+        if (!replaceExisting && hasExisting) return
+
+        val seeded = createSeededDataset()
+        _pocketsList.value = seeded.pockets
+        _assetsList.value = seeded.assets
+        _transactionsList.value = seeded.transactions
+        applyDemoProfileIfBlank(seeded)
+        prefs?.markDummySeededOnce()
+
+        dao?.let { sakuDao ->
+            val pocketEntities = seeded.pockets.mapIndexed { idx, item -> item.toEntity(idx) }
+            val txEntities = seeded.transactions.map { it.toEntity() }
+            val assetEntities = seeded.assets.mapIndexed { idx, item -> item.toEntity(idx) }
+            dbScope.launch {
+                sakuDao.replaceAllData(
+                    pockets = pocketEntities,
+                    transactions = txEntities,
+                    assets = assetEntities
+                )
+            }
+        }
+        recomputeState()
+    }
+
+    override fun clearAllData() {
+        _pocketsList.value = emptyList()
+        _transactionsList.value = emptyList()
+        _assetsList.value = emptyList()
+        appContext?.let { DummyReceiptImageGenerator.cleanupDemoReceipts(it) }
+
+        val preferences = prefs
+        if (preferences != null &&
+            preferences.userName.value == SakuDummyDataFactory.DEFAULT_USER_NAME &&
+            preferences.userEmail.value == SakuDummyDataFactory.DEFAULT_USER_EMAIL
+        ) {
+            preferences.setUserIdentity("", "")
+            currentUserName = ""
+        }
+        preferences?.markDummySeededOnce()
+
+        dao?.let { sakuDao ->
+            dbScope.launch {
+                sakuDao.deleteAllData()
+            }
+        }
+        recomputeState()
+    }
+
+    private fun createSeededDataset(): SakuDummyDataset {
+        val now = clockMillis()
+        val baseDataset = SakuDummyDataFactory.create(nowMillis = now)
+        val ctx = appContext ?: return baseDataset
+        val paths = DummyReceiptImageGenerator.generateDemoReceipts(
+            context = ctx,
+            supermarketDateText = baseDataset.supermarketDateText,
+            cafeDateText = baseDataset.cafeDateText
+        )
+        val patchedTxs = baseDataset.transactions.map { tx ->
+            when (tx.id) {
+                SakuDummyDataFactory.TX_SUPERMARKET_ID -> tx.copy(receiptImagePath = paths.supermarketReceiptPath)
+                SakuDummyDataFactory.TX_CAFE_ID -> tx.copy(receiptImagePath = paths.cafeReceiptPath)
+                else -> tx
+            }
+        }
+        return baseDataset.copy(transactions = patchedTxs)
+    }
+
+    private fun applyDemoProfileIfBlank(dataset: SakuDummyDataset) {
+        val preferences = prefs ?: return
+        if (preferences.userName.value.isBlank() && preferences.userEmail.value.isBlank()) {
+            preferences.setUserIdentity(dataset.defaultUserName, dataset.defaultUserEmail)
+            currentUserName = dataset.defaultUserName
+        }
+    }
+
     override fun exportTransactionsCsv(
         context: Context,
         transactions: List<TransactionItem>?,
@@ -992,14 +1061,6 @@ class DefaultDataRepository internal constructor(
         }
     }
 
-    private fun categoryLabelId(categoryType: CategoryType): String = when (categoryType) {
-        CategoryType.FOOD -> "Makan & Minum"
-        CategoryType.TRANSPORT -> "Transportasi"
-        CategoryType.ENTERTAINMENT -> "Hiburan"
-        CategoryType.INCOME -> "Pemasukan"
-        CategoryType.GENERAL -> "Umum"
-    }
-
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     companion object {
@@ -1023,359 +1084,20 @@ class DefaultDataRepository internal constructor(
                     val appContext = context.applicationContext
                     val dao = SakuDatabase.getInstance(appContext).sakuDao()
                     val prefs = AppPreferences.getInstance(appContext)
-                    DefaultDataRepository(dao = dao, prefs = prefs).also { instance = it }
+                    DefaultDataRepository(
+                        dao = dao,
+                        prefs = prefs,
+                        appContext = appContext
+                    ).also { instance = it }
                 } else {
                     DefaultDataRepository().also { instance = it }
                 }
             }
         }
 
-        private fun defaultSeedPockets(): List<PocketDetailItem> = listOf(
-            PocketDetailItem(
-                id = "p1",
-                name = "Kebutuhan Pokok",
-                category = PocketCategory.POKOK,
-                spent = 1500000L,
-                limit = 2000000L,
-                remaining = 500000L,
-                statusText = "Aman (75%)",
-                statusColor = SakuEmerald,
-                statusBg = Color(0xFFE8F8F2),
-                accentColor = SakuAmber,
-                bgColor = SakuAmberBg,
-                categoryType = CategoryType.FOOD
-            ),
-            PocketDetailItem(
-                id = "p2",
-                name = "Transportasi",
-                category = PocketCategory.POKOK,
-                spent = 480000L,
-                limit = 800000L,
-                remaining = 320000L,
-                statusText = "Aman (60%)",
-                statusColor = SakuEmerald,
-                statusBg = Color(0xFFE8F8F2),
-                accentColor = SakuBlue,
-                bgColor = SakuBlueBg,
-                categoryType = CategoryType.TRANSPORT
-            ),
-            PocketDetailItem(
-                id = "p3",
-                name = "Dana Darurat",
-                category = PocketCategory.DARURAT,
-                spent = 250000L,
-                limit = 1000000L,
-                remaining = 750000L,
-                statusText = "Aman (25%)",
-                statusColor = SakuEmerald,
-                statusBg = Color(0xFFE8F8F2),
-                accentColor = Color(0xFF059669),
-                bgColor = Color(0xFFECFDF5),
-                categoryType = CategoryType.GENERAL
-            ),
-            PocketDetailItem(
-                id = "p4",
-                name = "Tabungan Masa Depan",
-                category = PocketCategory.TABUNGAN,
-                spent = 600000L,
-                limit = 1000000L,
-                remaining = 400000L,
-                statusText = "Aman (60%)",
-                statusColor = SakuEmerald,
-                statusBg = Color(0xFFE8F8F2),
-                accentColor = SakuBlue,
-                bgColor = SakuBlueBg,
-                categoryType = CategoryType.GENERAL
-            ),
-            PocketDetailItem(
-                id = "p5",
-                name = "Keinginan & Hiburan",
-                category = PocketCategory.KEINGINAN,
-                spent = 900000L,
-                limit = 1000000L,
-                remaining = 100000L,
-                statusText = "Waspada (90%)",
-                statusColor = Color(0xFFD97706),
-                statusBg = Color(0xFFFEF3C7),
-                accentColor = SakuPurple,
-                bgColor = SakuPurpleBg,
-                categoryType = CategoryType.ENTERTAINMENT
-            )
-        )
-
-        private fun defaultSeedTransactions(): List<TransactionItem> = listOf(
-            TransactionItem(
-                id = "t6",
-                title = "Langganan WiFi & Listrik",
-                subtitle = "22 Nov • Umum",
-                amount = -150000L,
-                isExpense = true,
-                categoryType = CategoryType.GENERAL,
-                pocketName = "Kebutuhan Pokok",
-                dateText = "22 Nov 2026, 11:20",
-                method = "Auto Debit BCA",
-                notes = "Tagihan Listrik PLN & Indihome",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t5",
-                title = "Nonton Bioskop & Snack",
-                subtitle = "20 Nov • Hiburan",
-                amount = -120000L,
-                isExpense = true,
-                categoryType = CategoryType.ENTERTAINMENT,
-                pocketName = "Keinginan & Hiburan",
-                dateText = "20 Nov 2026, 19:45",
-                method = "QRIS BCA",
-                notes = "XXI Cinema Premiere & Popcorn",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t1",
-                title = "Belanja Supermarket",
-                subtitle = "18 Nov • Makan & Minum",
-                amount = -450000L,
-                isExpense = true,
-                categoryType = CategoryType.FOOD,
-                pocketName = "Kebutuhan Pokok",
-                dateText = "18 Nov 2026, 14:32",
-                method = "OCR Scan Struk (Gemini AI)",
-                notes = "Superindo - Bahan Makanan Bulanan",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t2",
-                title = "Bensin Pertamax & Tol",
-                subtitle = "15 Nov • Transportasi",
-                amount = -180000L,
-                isExpense = true,
-                categoryType = CategoryType.TRANSPORT,
-                pocketName = "Transportasi",
-                dateText = "15 Nov 2026, 09:15",
-                method = "Input Manual",
-                notes = "Pengisian BBM Pertamax & Tol Cawang",
-                assetId = "a4"
-            ),
-            TransactionItem(
-                id = "t3",
-                title = "Bonus Insentif Proyek",
-                subtitle = "14 Nov • Pemasukan",
-                amount = 300000L,
-                isExpense = false,
-                categoryType = CategoryType.INCOME,
-                pocketName = "Kas Likuid",
-                dateText = "14 Nov 2026, 17:00",
-                method = "Transfer Bank Masuk",
-                notes = "Bonus Sprint Milestone SAKU",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t12",
-                title = "Belanja Dapur & Makan Mingguan",
-                subtitle = "12 Nov • Makan & Minum",
-                amount = -900000L,
-                isExpense = true,
-                categoryType = CategoryType.FOOD,
-                pocketName = "Kebutuhan Pokok",
-                dateText = "12 Nov 2026, 13:10",
-                method = "Debit BCA",
-                notes = "Stok bahan makanan & keperluan rumah tangga",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t13",
-                title = "Komuter & Transport Harian",
-                subtitle = "10 Nov • Transportasi",
-                amount = -300000L,
-                isExpense = true,
-                categoryType = CategoryType.TRANSPORT,
-                pocketName = "Transportasi",
-                dateText = "10 Nov 2026, 08:40",
-                method = "Kartu Uang Elektronik",
-                notes = "KRL, MRT, dan ojek online",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t14",
-                title = "Alokasi Cek Kesehatan",
-                subtitle = "08 Nov • Umum",
-                amount = -250000L,
-                isExpense = true,
-                categoryType = CategoryType.GENERAL,
-                pocketName = "Dana Darurat",
-                dateText = "08 Nov 2026, 16:20",
-                method = "Transfer Bank",
-                notes = "Pemeriksaan & obat cadangan darurat",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t15",
-                title = "Setoran Tabungan Berjangka",
-                subtitle = "05 Nov • Umum",
-                amount = -600000L,
-                isExpense = true,
-                categoryType = CategoryType.GENERAL,
-                pocketName = "Tabungan Masa Depan",
-                dateText = "05 Nov 2026, 09:00",
-                method = "Auto Debit BCA",
-                notes = "Rutin bulanan tabungan masa depan",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t16",
-                title = "Makan Malam & Hobi",
-                subtitle = "04 Nov • Hiburan",
-                amount = -780000L,
-                isExpense = true,
-                categoryType = CategoryType.ENTERTAINMENT,
-                pocketName = "Keinginan & Hiburan",
-                dateText = "04 Nov 2026, 20:15",
-                method = "QRIS BCA",
-                notes = "Hangout akhir pekan & langganan musik",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t4",
-                title = "Gaji Bulanan Pokok",
-                subtitle = "01 Nov • Pemasukan",
-                amount = 6500000L,
-                isExpense = false,
-                categoryType = CategoryType.INCOME,
-                pocketName = "Kas Likuid",
-                dateText = "01 Nov 2026, 10:00",
-                method = "Payroll Transfer BCA",
-                notes = "Gaji Pokok Karyawan",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t7",
-                title = "Belanja Bulanan Superindo",
-                subtitle = "25 Okt • Makan & Minum",
-                amount = -420000L,
-                isExpense = true,
-                categoryType = CategoryType.FOOD,
-                pocketName = "Kebutuhan Pokok",
-                dateText = "25 Okt 2026, 16:10",
-                method = "Debit BCA",
-                notes = "Kebutuhan Dapur & Sayuran",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t8",
-                title = "Servis Motor & Ganti Oli",
-                subtitle = "18 Okt • Transportasi",
-                amount = -280000L,
-                isExpense = true,
-                categoryType = CategoryType.TRANSPORT,
-                pocketName = "Transportasi",
-                dateText = "18 Okt 2026, 10:30",
-                method = "Tunai",
-                notes = "Bengkel Resmi AHASS",
-                assetId = "a4"
-            ),
-            TransactionItem(
-                id = "t9",
-                title = "Gaji Bulanan Pokok",
-                subtitle = "01 Okt • Pemasukan",
-                amount = 6500000L,
-                isExpense = false,
-                categoryType = CategoryType.INCOME,
-                pocketName = "Kas Likuid",
-                dateText = "01 Okt 2026, 10:00",
-                method = "Payroll Transfer BCA",
-                notes = "Gaji Pokok Karyawan",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t10",
-                title = "Makan Malam Restoran",
-                subtitle = "20 Sep • Makan & Minum",
-                amount = -350000L,
-                isExpense = true,
-                categoryType = CategoryType.FOOD,
-                pocketName = "Kebutuhan Pokok",
-                dateText = "20 Sep 2026, 20:15",
-                method = "QRIS BCA",
-                notes = "Makan Bersama Keluarga",
-                assetId = "a1"
-            ),
-            TransactionItem(
-                id = "t11",
-                title = "Gaji Bulanan Pokok",
-                subtitle = "01 Sep • Pemasukan",
-                amount = 6500000L,
-                isExpense = false,
-                categoryType = CategoryType.INCOME,
-                pocketName = "Kas Likuid",
-                dateText = "01 Sep 2026, 10:00",
-                method = "Payroll Transfer BCA",
-                notes = "Gaji Pokok Karyawan",
-                assetId = "a1"
-            )
-        )
-
-        private fun defaultSeedAssets(): List<AssetItem> = listOf(
-            AssetItem(
-                id = "a1",
-                name = "Rekening Bank Utama",
-                institution = "Bank BCA • 5271-xxxx",
-                amount = 10000000L,
-                sharePercent = 35,
-                badgeText = "Kas Likuid",
-                badgeColor = Color(0xFF2563EB),
-                badgeBg = Color(0xFFEFF6FF),
-                accentColor = Color(0xFF2563EB),
-                bgColor = Color(0xFFEFF6FF),
-                assetClass = AssetClass.CASH,
-                isLiquid = true,
-                includeInBalance = true
-            ),
-            AssetItem(
-                id = "a2",
-                name = "Dana Darurat Likuid",
-                institution = "Pasar Uang • Reksadana",
-                amount = 8500000L,
-                sharePercent = 30,
-                badgeText = "Bunga ~5%",
-                badgeColor = SakuEmerald,
-                badgeBg = Color(0xFFECFDF5),
-                accentColor = SakuEmerald,
-                bgColor = Color(0xFFECFDF5),
-                assetClass = AssetClass.EMERGENCY,
-                isLiquid = true,
-                includeInBalance = false
-            ),
-            AssetItem(
-                id = "a3",
-                name = "Investasi Emas & Saham",
-                institution = "Bibit / Pluang Portofolio",
-                amount = 7000000L,
-                sharePercent = 25,
-                badgeText = "+11.2% Untung",
-                badgeColor = Color(0xFFD97706),
-                badgeBg = Color(0xFFFEF3C7),
-                accentColor = Color(0xFFD97706),
-                bgColor = Color(0xFFFEF3C7),
-                assetClass = AssetClass.INVESTMENT,
-                isLiquid = false,
-                includeInBalance = false
-            ),
-            AssetItem(
-                id = "a4",
-                name = "Simpanan Kas Cadangan",
-                institution = "Dompet Fisik / Tunai",
-                amount = 3000000L,
-                sharePercent = 10,
-                badgeText = "Tunai Aman",
-                badgeColor = Color(0xFF7C3AED),
-                badgeBg = Color(0xFFF5F3FF),
-                accentColor = Color(0xFF7C3AED),
-                bgColor = Color(0xFFF5F3FF),
-                assetClass = AssetClass.CASH_RESERVE,
-                isLiquid = true,
-                includeInBalance = true
-            )
-        )
+        private val LEGACY_POCKET_IDS = listOf("p1", "p2", "p3", "p4", "p5")
+        private val LEGACY_TRANSACTION_IDS = (1..16).map { "t$it" }
+        private val LEGACY_ASSET_IDS = listOf("a1", "a2", "a3", "a4")
     }
 }
 
@@ -1395,4 +1117,49 @@ private fun formatCompactLimit(value: Long): String {
         value >= 1_000L -> "${value / 1_000L}rb"
         else -> value.toString()
     }
+}
+
+internal fun computeSharePercentages(amounts: List<Long>): List<Int> {
+    if (amounts.isEmpty()) return emptyList()
+    val positive = amounts.map { it.coerceAtLeast(0L) }
+    val total = positive.sum()
+    if (total <= 0L) return positive.map { 0 }
+
+    val exacts = positive.map { it.toDouble() * 100.0 / total.toDouble() }
+    val floors = exacts.map { it.toInt() }.toMutableList()
+    val remainingPoints = (100 - floors.sum()).coerceAtLeast(0)
+    val rankedIndices = exacts.indices.sortedWith(
+        compareByDescending<Int> { exacts[it] - floors[it] }
+            .thenByDescending { positive[it] }
+            .thenBy { it }
+    )
+    for (i in 0 until minOf(remainingPoints, rankedIndices.size)) {
+        floors[rankedIndices[i]] += 1
+    }
+    return floors
+}
+
+internal fun computePocketStatus(spent: Long, limit: Long): Triple<String, Color, Color> {
+    val ratio = if (limit > 0) spent.toFloat() / limit.toFloat() else 0f
+    val percent = (ratio * 100).toInt().coerceAtLeast(0)
+    return when {
+        ratio >= 1.0f -> Triple("Overbudget", Color(0xFFDC2626), Color(0xFFFFE4E6))
+        ratio >= 0.8f -> Triple("Waspada ($percent%)", Color(0xFFD97706), Color(0xFFFEF3C7))
+        else -> Triple("Aman ($percent%)", SakuEmerald, Color(0xFFE8F8F2))
+    }
+}
+
+internal fun categoryLabelId(categoryType: CategoryType): String = when (categoryType) {
+    CategoryType.FOOD -> "Makan & Minum"
+    CategoryType.TRANSPORT -> "Transportasi"
+    CategoryType.ENTERTAINMENT -> "Hiburan"
+    CategoryType.INCOME -> "Pemasukan"
+    CategoryType.GENERAL -> "Umum"
+}
+
+internal fun assetClassColors(assetClass: AssetClass): Pair<Color, Color> = when (assetClass) {
+    AssetClass.CASH -> Color(0xFF2563EB) to Color(0xFFEFF6FF)
+    AssetClass.EMERGENCY -> SakuEmerald to Color(0xFFECFDF5)
+    AssetClass.INVESTMENT -> Color(0xFFD97706) to Color(0xFFFEF3C7)
+    AssetClass.CASH_RESERVE -> Color(0xFF7C3AED) to Color(0xFFF5F3FF)
 }

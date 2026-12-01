@@ -48,6 +48,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -561,11 +562,11 @@ fun LoginScreen(
     val strings = LocalAppStrings.current
     val focusManager = LocalFocusManager.current
 
-    var email by remember { mutableStateOf("damar.prasetyo@email.com") }
-    var password by remember { mutableStateOf("password123") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var emailError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
-    var rememberMe by remember { mutableStateOf(true) }
+    var rememberMe by remember { mutableStateOf(false) }
     var isPasswordVisible by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -868,11 +869,11 @@ fun RegisterScreen(
     val strings = LocalAppStrings.current
     val focusManager = LocalFocusManager.current
 
-    var fullName by remember { mutableStateOf("Damar Prasetyo") }
-    var email by remember { mutableStateOf("damar.prasetyo@email.com") }
-    var password by remember { mutableStateOf("rahasia123") }
-    var confirmPassword by remember { mutableStateOf("rahasia123") }
-    var agreeTerms by remember { mutableStateOf(true) }
+    var fullName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var agreeTerms by remember { mutableStateOf(false) }
     var isPasswordVisible by remember { mutableStateOf(false) }
     var isConfirmPasswordVisible by remember { mutableStateOf(false) }
 
@@ -1098,11 +1099,15 @@ fun RegisterScreen(
                             text = strings.signUpWithGoogleBtn,
                             onClick = {
                                 scope.launch {
-                                    val name = fullName.trim().ifEmpty { "Damar Prasetyo" }
-                                    val mail = email.trim().ifEmpty { "damar.prasetyo@email.com" }
-                                    preferences.setUserIdentity(name, mail)
+                                    val name = fullName.trim()
+                                    val mail = email.trim()
+                                    if (name.isNotEmpty() || mail.isNotEmpty()) {
+                                        preferences.setUserIdentity(name, mail)
+                                        if (name.isNotEmpty()) {
+                                            DefaultDataRepository.getInstance(context).updateUserName(name)
+                                        }
+                                    }
                                     preferences.setLoggedIn(true)
-                                    DefaultDataRepository.getInstance(context).updateUserName(name)
                                     onRegisterSuccess()
                                 }
                             }
@@ -1134,7 +1139,7 @@ fun ForgotPasswordScreen(
     val sakuColors = LocalSakuColors.current
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
-    var email by remember { mutableStateOf("damar.prasetyo@email.com") }
+    var email by remember { mutableStateOf("") }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -1281,10 +1286,13 @@ fun OtpVerificationScreen(
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val preferences = remember { AppPreferences.getInstance(context) }
+    val savedEmail by preferences.userEmail.collectAsState(initial = "")
 
-    val otpDigits = remember { mutableStateListOf("4", "8", "2", "9", "1", "0") }
-    var newPassword by remember { mutableStateOf("sandiBaru2026") }
-    var confirmNewPassword by remember { mutableStateOf("sandiBaru2026") }
+    val otpDigits = remember { mutableStateListOf("", "", "", "", "", "") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmNewPassword by remember { mutableStateOf("") }
     var isNewPasswordVisible by remember { mutableStateOf(false) }
     var isConfirmNewPasswordVisible by remember { mutableStateOf(false) }
 
@@ -1344,7 +1352,7 @@ fun OtpVerificationScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = "${strings.otpSubtitle}\ndamar.prasetyo@email.com",
+                    text = if (savedEmail.isNotBlank()) "${strings.otpSubtitle}\n$savedEmail" else strings.otpSubtitle,
                     fontSize = 14.sp,
                     color = sakuColors.textSecondary,
                     textAlign = TextAlign.Center,

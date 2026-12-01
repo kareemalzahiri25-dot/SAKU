@@ -2,12 +2,15 @@ package com.saku.app.ui.transaction
 
 import androidx.compose.ui.text.AnnotatedString
 import com.saku.app.data.CategoryType
-import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.PocketCategory
 import com.saku.app.data.PocketDetailItem
 import com.saku.app.ui.theme.SakuAmber
 import com.saku.app.ui.theme.SakuAmberBg
+import com.saku.app.ui.theme.SakuBlue
+import com.saku.app.ui.theme.SakuBlueBg
 import com.saku.app.ui.theme.SakuEmerald
+import com.saku.app.ui.theme.SakuPurple
+import com.saku.app.ui.theme.SakuPurpleBg
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,19 +27,63 @@ class AddTransactionLogicTest {
 
     @Test
     fun resolveManualCategoryType_mapsDefaultAndCustomPocketsAccurately() {
-        val repoPockets = DefaultDataRepository().pocketsData.value.pockets + PocketDetailItem(
-            id = "custom_1",
-            name = "Jajan Kopi",
-            category = PocketCategory.KEINGINAN,
-            spent = 0L,
-            limit = 300_000L,
-            remaining = 300_000L,
-            statusText = "Aman (0%)",
-            statusColor = SakuEmerald,
-            statusBg = SakuAmberBg,
-            accentColor = SakuAmber,
-            bgColor = SakuAmberBg,
-            categoryType = CategoryType.FOOD
+        val repoPockets = listOf(
+            PocketDetailItem(
+                id = "p_test_1",
+                name = "Kebutuhan Pokok",
+                category = PocketCategory.POKOK,
+                spent = 0L,
+                limit = 2_000_000L,
+                remaining = 2_000_000L,
+                statusText = "Aman (0%)",
+                statusColor = SakuEmerald,
+                statusBg = SakuAmberBg,
+                accentColor = SakuAmber,
+                bgColor = SakuAmberBg,
+                categoryType = CategoryType.FOOD
+            ),
+            PocketDetailItem(
+                id = "p_test_2",
+                name = "Transportasi",
+                category = PocketCategory.POKOK,
+                spent = 0L,
+                limit = 800_000L,
+                remaining = 800_000L,
+                statusText = "Aman (0%)",
+                statusColor = SakuEmerald,
+                statusBg = SakuBlueBg,
+                accentColor = SakuBlue,
+                bgColor = SakuBlueBg,
+                categoryType = CategoryType.TRANSPORT
+            ),
+            PocketDetailItem(
+                id = "p_test_3",
+                name = "Keinginan & Hiburan",
+                category = PocketCategory.KEINGINAN,
+                spent = 0L,
+                limit = 1_000_000L,
+                remaining = 1_000_000L,
+                statusText = "Aman (0%)",
+                statusColor = SakuEmerald,
+                statusBg = SakuPurpleBg,
+                accentColor = SakuPurple,
+                bgColor = SakuPurpleBg,
+                categoryType = CategoryType.ENTERTAINMENT
+            ),
+            PocketDetailItem(
+                id = "custom_1",
+                name = "Jajan Kopi",
+                category = PocketCategory.KEINGINAN,
+                spent = 0L,
+                limit = 300_000L,
+                remaining = 300_000L,
+                statusText = "Aman (0%)",
+                statusColor = SakuEmerald,
+                statusBg = SakuAmberBg,
+                accentColor = SakuAmber,
+                bgColor = SakuAmberBg,
+                categoryType = CategoryType.FOOD
+            )
         )
 
         assertEquals(CategoryType.FOOD, resolveManualCategoryType(true, "Kebutuhan Pokok", repoPockets))

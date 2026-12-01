@@ -370,6 +370,8 @@ fun DashboardHeader(
     val profileImagePath by appPreferences.profileImagePath.collectAsState(initial = null)
     val avatarBitmap = ImageUtils.rememberProfileBitmap(profileImagePath)
     val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
+    val trimmedName = userName.trim()
 
     Row(
         modifier = Modifier
@@ -387,7 +389,11 @@ fun DashboardHeader(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "$userName! 👋",
+                text = if (trimmedName.isNotEmpty()) {
+                    "$trimmedName! 👋"
+                } else {
+                    if (isEn) "SAKU User!" else "Sahabat SAKU!"
+                },
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = sakuColors.title
@@ -419,12 +425,19 @@ fun DashboardHeader(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            } else {
+            } else if (trimmedName.isNotEmpty()) {
                 Text(
-                    text = userName.take(1).uppercase(),
+                    text = trimmedName.take(1).uppercase(),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = SakuIcons.Profile),
+                    contentDescription = if (isEn) "Profile" else "Profil",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
@@ -1748,9 +1761,9 @@ fun HeroBalanceCardPreview() {
     SAKUTheme {
         Box(modifier = Modifier.padding(16.dp)) {
             HeroBalanceCard(
-                totalBalance = 3250000L,
-                totalIncome = 6800000L,
-                totalExpense = 3250000L,
+                totalBalance = 0L,
+                totalIncome = 0L,
+                totalExpense = 0L,
                 isVisible = true,
                 onToggleVisibility = {}
             )

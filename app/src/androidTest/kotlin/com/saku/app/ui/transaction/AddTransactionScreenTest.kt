@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import com.saku.app.data.CategoryType
+import com.saku.app.data.DefaultDataRepository
+import com.saku.app.data.PocketCategory
 import com.saku.app.ui.theme.SAKUTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,11 +27,20 @@ class AddTransactionScreenTest {
         var navigatedHome = false
         var navigatedReports = false
         var navigatedEditApi = false
+        val repo = DefaultDataRepository().apply {
+            addPocket(
+                name = "Keinginan & Hiburan",
+                category = PocketCategory.KEINGINAN,
+                limit = 1_000_000L,
+                categoryType = CategoryType.ENTERTAINMENT
+            )
+        }
 
         composeTestRule.setContent {
             SAKUTheme {
                 AddTransactionScreen(
                     initialTab = 0,
+                    dataRepository = repo,
                     onNavigateToHome = { navigatedHome = true },
                     onNavigateToReports = { navigatedReports = true },
                     onNavigateToEditApi = { navigatedEditApi = true }

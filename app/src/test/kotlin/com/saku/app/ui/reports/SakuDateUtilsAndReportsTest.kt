@@ -4,6 +4,7 @@ import com.saku.app.data.CategoryType
 import com.saku.app.data.TransactionItem
 import com.saku.app.util.SakuDateUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -66,5 +67,22 @@ class SakuDateUtilsAndReportsTest {
         val yearlyBars = buildYearlyChartBars(txs, selectedYear = 2026, isEn = false)
         assertTrue(yearlyBars[0].third == 0L)
         assertEquals(850_000L, yearlyBars[3].third)
+    }
+
+    @Test
+    fun birthDateIsoHelpers_roundTripWithoutTimezoneShiftAndValidateDates() {
+        val iso = SakuDateUtils.formatBirthDateIso(1998, 5, 14)
+        assertEquals("1998-05-14", iso)
+
+        val utcMillis = SakuDateUtils.parseBirthDateIsoToUtcMillis(iso)
+        assertTrue(utcMillis != null)
+        assertEquals(iso, SakuDateUtils.utcMillisToBirthDateIso(utcMillis!!))
+
+        assertEquals("14 Mei 1998", SakuDateUtils.formatBirthDateForDisplay(iso, isEn = false))
+        assertEquals("14 May 1998", SakuDateUtils.formatBirthDateForDisplay(iso, isEn = true))
+
+        assertNull(SakuDateUtils.parseBirthDateIsoToUtcMillis(""))
+        assertNull(SakuDateUtils.parseBirthDateIsoToUtcMillis("1998-02-30"))
+        assertEquals("", SakuDateUtils.formatBirthDateForDisplay("invalid-date", isEn = false))
     }
 }

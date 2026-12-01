@@ -5,13 +5,91 @@ import com.saku.app.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DefaultDataRepositoryTest {
 
+    private fun createPopulatedRepository(): DefaultDataRepository {
+        val repo = DefaultDataRepository()
+        repo.addAssetWithOptions(
+            name = "Rekening Bank Utama",
+            institution = "Bank Utama",
+            amount = 10_000_000L,
+            assetClass = AssetClass.CASH,
+            yieldText = "Kas Likuid",
+            isLiquid = true,
+            includeInBalance = true
+        )
+        repo.addAssetWithOptions(
+            name = "Dana Darurat Likuid",
+            institution = "Reksadana Pasar Uang",
+            amount = 8_500_000L,
+            assetClass = AssetClass.EMERGENCY,
+            yieldText = "Bunga ~5%",
+            isLiquid = true,
+            includeInBalance = false
+        )
+        repo.addAssetWithOptions(
+            name = "Portofolio Investasi",
+            institution = "Saham & Emas",
+            amount = 7_000_000L,
+            assetClass = AssetClass.INVESTMENT,
+            yieldText = "+11.2%",
+            isLiquid = false,
+            includeInBalance = false
+        )
+        repo.addAssetWithOptions(
+            name = "Simpanan Kas Cadangan",
+            institution = "Dompet Tunai",
+            amount = 3_000_000L,
+            assetClass = AssetClass.CASH_RESERVE,
+            yieldText = "Tunai Aman",
+            isLiquid = true,
+            includeInBalance = true
+        )
+        repo.addPocket(
+            name = "Kebutuhan Pokok",
+            category = PocketCategory.POKOK,
+            limit = 2_000_000L,
+            categoryType = CategoryType.FOOD
+        )
+        repo.addPocket(
+            name = "Transportasi",
+            category = PocketCategory.POKOK,
+            limit = 800_000L,
+            categoryType = CategoryType.TRANSPORT
+        )
+        repo.addPocket(
+            name = "Dana Darurat",
+            category = PocketCategory.DARURAT,
+            limit = 1_000_000L,
+            categoryType = CategoryType.GENERAL
+        )
+        return repo
+    }
+
+    @Test
+    fun freshRepository_startsCompletelyEmpty() {
+        val repo = DefaultDataRepository()
+        assertEquals("", repo.dashboardData.value.userName)
+        assertEquals(0L, repo.dashboardData.value.totalBalance)
+        assertEquals(0L, repo.dashboardData.value.totalIncome)
+        assertEquals(0L, repo.dashboardData.value.totalExpense)
+        assertEquals(0, repo.dashboardData.value.includedAssetCount)
+        assertEquals(0, repo.dashboardData.value.totalAssetCount)
+        assertTrue(repo.dashboardData.value.pockets.isEmpty())
+        assertTrue(repo.dashboardData.value.recentTransactions.isEmpty())
+        assertTrue(repo.pocketsData.value.pockets.isEmpty())
+        assertTrue(repo.assetsData.value.assets.isEmpty())
+        assertTrue(repo.allTransactions.value.isEmpty())
+        assertEquals(0L, repo.pocketsData.value.totalBudget)
+        assertEquals(0L, repo.assetsData.value.totalNetWorth)
+    }
+
     @Test
     fun buildAssetsOverview_computesDynamicSharesSummingTo100() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
         val initial = repo.assetsData.value
         assertEquals(28_500_000L, initial.totalNetWorth)
         assertEquals(35, initial.kasShare)
@@ -20,7 +98,7 @@ class DefaultDataRepositoryTest {
         assertEquals(10, initial.tunaiShare)
         assertEquals(100, initial.assets.sumOf { it.sharePercent })
 
-        // Adding another 10M to CASH increases net worth and updates shares dynamically
+        // Adding another 11.5M to CASH increases net worth and updates shares dynamically
         repo.addAsset(
             name = "Mandiri Payroll",
             institution = "Bank Mandiri",
@@ -41,7 +119,7 @@ class DefaultDataRepositoryTest {
 
     @Test
     fun addUpdateAndDeletePocket_updatesOverviewAndPreservesCustomIcon() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
         val initialBudget = repo.pocketsData.value.totalBudget
 
         repo.addPocket(
@@ -81,7 +159,15 @@ class DefaultDataRepositoryTest {
 
     @Test
     fun addAndDeleteTransaction_onlyAdjustsTargetPocketByNameFirst() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
+        repo.addTransaction(
+            title = "Tagihan Internet",
+            amount = 150_000L,
+            isExpense = true,
+            categoryType = CategoryType.GENERAL,
+            pocketName = "Kebutuhan Pokok"
+        )
+        val generalTxId = repo.allTransactions.value.first { it.title == "Tagihan Internet" }.id
         val initialFoodSpent = repo.pocketsData.value.pockets.first { it.name == "Kebutuhan Pokok" }.spent
         val initialTransportSpent = repo.pocketsData.value.pockets.first { it.name == "Transportasi" }.spent
         val initialEmergencySpent = repo.pocketsData.value.pockets.first { it.name == "Dana Darurat" }.spent
@@ -99,17 +185,17 @@ class DefaultDataRepositoryTest {
         assertEquals(initialFoodSpent, afterAdd.first { it.name == "Kebutuhan Pokok" }.spent)
         assertEquals(initialTransportSpent + 100_000L, afterAdd.first { it.name == "Transportasi" }.spent)
 
-        // Delete an existing GENERAL transaction in "Kebutuhan Pokok" ("t6" WiFi & Listrik)
-        repo.deleteTransaction("t6")
+        // Delete GENERAL transaction in "Kebutuhan Pokok"
+        repo.deleteTransaction(generalTxId)
         val afterDelete = repo.pocketsData.value.pockets
         assertEquals(initialFoodSpent - 150_000L, afterDelete.first { it.name == "Kebutuhan Pokok" }.spent)
-        // Must NOT touch Dana Darurat even though both t6 and Dana Darurat have CategoryType.GENERAL
+        // Must NOT touch Dana Darurat even though both transactions have CategoryType.GENERAL
         assertEquals(initialEmergencySpent, afterDelete.first { it.name == "Dana Darurat" }.spent)
     }
 
     @Test
     fun buildDashboardSummary_exposesAllActivePocketsWithAccurateCompactLimits() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
         val initialDashboard = repo.dashboardData.value
         assertEquals(repo.pocketsData.value.pockets.size, initialDashboard.pockets.size)
 
@@ -128,14 +214,14 @@ class DefaultDataRepositoryTest {
 
     @Test
     fun updateAndDeleteAsset_recomputesNetWorthAndShares() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
         val target = repo.assetsData.value.assets.first { it.assetClass == AssetClass.CASH }
         val initialNetWorth = repo.assetsData.value.totalNetWorth
 
         repo.updateAsset(
             id = target.id,
             name = "Rekening Tabungan Utama",
-            institution = "Bank BCA Prioritas",
+            institution = "Bank Prioritas",
             amount = target.amount + 5_000_000L,
             assetClass = AssetClass.CASH,
             yieldText = "Kas Likuid"
@@ -155,7 +241,10 @@ class DefaultDataRepositoryTest {
 
     @Test
     fun liquidCashBalance_syncsWithExpenseIncomeAndAssetChanges() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
+        val cashAssetId = repo.assetsData.value.assets.first { it.name == "Rekening Bank Utama" }.id
+        val reserveAssetId = repo.assetsData.value.assets.first { it.name == "Simpanan Kas Cadangan" }.id
+
         // Liquid operational cash = Rekening Bank Utama (10M) + Simpanan Kas Cadangan (3M) = 13M
         assertEquals(13_000_000L, repo.dashboardData.value.totalBalance)
         assertEquals(28_500_000L, repo.assetsData.value.totalNetWorth)
@@ -167,17 +256,17 @@ class DefaultDataRepositoryTest {
             isExpense = true,
             categoryType = CategoryType.FOOD,
             pocketName = "Kebutuhan Pokok",
-            assetId = "a1"
+            assetId = cashAssetId
         )
         assertEquals(12_900_000L, repo.dashboardData.value.totalBalance)
         assertEquals(28_400_000L, repo.assetsData.value.totalNetWorth)
-        assertEquals(9_900_000L, repo.assetsData.value.assets.first { it.id == "a1" }.amount)
-        assertEquals(1_600_000L, repo.pocketsData.value.pockets.first { it.name == "Kebutuhan Pokok" }.spent)
+        assertEquals(9_900_000L, repo.assetsData.value.assets.first { it.id == cashAssetId }.amount)
+        assertEquals(100_000L, repo.pocketsData.value.pockets.first { it.name == "Kebutuhan Pokok" }.spent)
 
-        // Adding an investment asset increases Net Worth WITHOUT altering liquid operational Total Balance (Opsi A)
+        // Adding an investment asset increases Net Worth WITHOUT altering liquid operational Total Balance
         repo.addAssetWithLiquidity(
             name = "Obligasi Negara",
-            institution = "Bibit",
+            institution = "Instrumen Obligasi",
             amount = 5_000_000L,
             assetClass = AssetClass.INVESTMENT,
             yieldText = "+6.5%",
@@ -186,30 +275,43 @@ class DefaultDataRepositoryTest {
         assertEquals(12_900_000L, repo.dashboardData.value.totalBalance)
         assertEquals(33_400_000L, repo.assetsData.value.totalNetWorth)
 
-        // Income into cash reserve (a4) increases both Total Balance and Net Worth
+        // Income into cash reserve increases both Total Balance and Net Worth
         repo.recordTransaction(
             title = "Bonus Tunai",
             amount = 500_000L,
             isExpense = false,
             categoryType = CategoryType.INCOME,
             pocketName = "Kas Likuid",
-            assetId = "a4"
+            assetId = reserveAssetId
         )
         assertEquals(13_400_000L, repo.dashboardData.value.totalBalance)
         assertEquals(33_900_000L, repo.assetsData.value.totalNetWorth)
-        assertEquals(3_500_000L, repo.assetsData.value.assets.first { it.id == "a4" }.amount)
+        assertEquals(3_500_000L, repo.assetsData.value.assets.first { it.id == reserveAssetId }.amount)
     }
 
     @Test
     fun updateTransaction_and_renamePocket_keepAllViewsConsistent() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
+        val cashAssetId = repo.assetsData.value.assets.first { it.name == "Rekening Bank Utama" }.id
+        val reserveAssetId = repo.assetsData.value.assets.first { it.name == "Simpanan Kas Cadangan" }.id
+
+        repo.recordTransaction(
+            title = "Langganan WiFi & Listrik",
+            amount = 150_000L,
+            isExpense = true,
+            categoryType = CategoryType.GENERAL,
+            pocketName = "Kebutuhan Pokok",
+            dateText = "22 Nov 2026, 11:20",
+            assetId = cashAssetId
+        )
+        val txId = repo.allTransactions.value.first { it.title == "Langganan WiFi & Listrik" }.id
         val initialKebutuhan = repo.pocketsData.value.pockets.first { it.name == "Kebutuhan Pokok" }
         val initialTransport = repo.pocketsData.value.pockets.first { it.name == "Transportasi" }
         val initialBalance = repo.dashboardData.value.totalBalance
 
-        // Edit t6 (WiFi & Listrik: -150k in Kebutuhan Pokok, asset a1) -> move to Transportasi with 250k on a4
+        // Edit transaction (-150k in Kebutuhan Pokok, cashAsset) -> move to Transportasi with 250k on reserveAsset
         repo.updateTransaction(
-            id = "t6",
+            id = txId,
             title = "Langganan Tol Bulanan",
             amount = 250_000L,
             isExpense = true,
@@ -217,7 +319,7 @@ class DefaultDataRepositoryTest {
             pocketName = "Transportasi",
             dateText = "22 Nov 2026, 11:20",
             notes = "Diperbarui",
-            assetId = "a4"
+            assetId = reserveAssetId
         )
 
         assertEquals(initialKebutuhan.spent - 150_000L, repo.pocketsData.value.pockets.first { it.name == "Kebutuhan Pokok" }.spent)
@@ -232,14 +334,14 @@ class DefaultDataRepositoryTest {
             limit = 1_000_000L,
             alertEnabled = false
         )
-        val updatedTx = repo.allTransactions.value.first { it.id == "t6" }
+        val updatedTx = repo.allTransactions.value.first { it.id == txId }
         assertEquals("Mobilitas & BBM", updatedTx.pocketName)
         assertEquals(false, repo.pocketsData.value.pockets.first { it.id == initialTransport.id }.alertEnabled)
     }
 
     @Test
     fun balanceSourceSelection_updatesDashboardTotalAndPreservesNetWorth() {
-        val repo = DefaultDataRepository()
+        val repo = createPopulatedRepository()
         val initialDashboard = repo.dashboardData.value
         assertEquals(2, initialDashboard.includedAssetCount)
         assertEquals(4, initialDashboard.totalAssetCount)

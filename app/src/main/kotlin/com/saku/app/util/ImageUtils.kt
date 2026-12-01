@@ -1,7 +1,10 @@
 package com.saku.app.util
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -41,6 +44,121 @@ object ImageUtils {
         } catch (e: Exception) {
             e.printStackTrace()
             null
+        }
+    }
+
+    /**
+     * Menyalin foto dari URI Galeri ke folder draft internal sementara tanpa menghapus
+     * foto profil yang sedang tersimpan, sehingga perubahan dapat dibatalkan sebelum disimpan
+     * sekaligus aman dari pembersihan cache oleh sistem operasi.
+     */
+    fun saveDraftProfileAvatarFromUri(context: Context, uri: Uri): String? {
+        return try {
+            val draftDir = File(context.filesDir, "avatar_drafts").apply {
+                if (!exists()) mkdirs()
+            }
+            clearAllDraftAvatars(context)
+
+            val destinationFile = File(draftDir, "draft_avatar_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                FileOutputStream(destinationFile).use { outputStream ->
+                    inputStream.copyTo(outputStream)
+                }
+            }
+            if (destinationFile.exists() && destinationFile.length() > 0L) {
+                destinationFile.absolutePath
+            } else {
+                destinationFile.delete()
+                null
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Memfinalisasi perubahan foto profil saat pengguna menekan Simpan Perubahan.
+     */
+    fun commitProfileAvatar(
+        context: Context,
+        draftPath: String?,
+        previousSavedPath: String?
+    ): String? {
+        if (draftPath == previousSavedPath) return previousSavedPath
+
+        val avatarDir = File(context.filesDir, "avatars").apply {
+            if (!exists()) mkdirs()
+        }
+
+        if (draftPath.isNullOrBlank()) {
+            deleteProfileAvatar(previousSavedPath)
+            clearFilesWithPrefix(avatarDir, "avatar_")
+            clearAllDraftAvatars(context)
+            return null
+        }
+
+        return try {
+            val sourceFile = File(draftPath)
+            if (!sourceFile.exists() || sourceFile.length() <= 0L) {
+                return previousSavedPath
+            }
+            val destinationFile = File(avatarDir, "avatar_${System.currentTimeMillis()}.jpg")
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(destinationFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (destinationFile.exists() && destinationFile.length() > 0L) {
+                avatarDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.startsWith("avatar_") && file.absolutePath != destinationFile.absolutePath) {
+                        file.delete()
+                    }
+                }
+                if (previousSavedPath != null && previousSavedPath != destinationFile.absolutePath) {
+                    deleteProfileAvatar(previousSavedPath)
+                }
+                clearAllDraftAvatars(context)
+                destinationFile.absolutePath
+            } else {
+                destinationFile.delete()
+                previousSavedPath
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            previousSavedPath
+        }
+    }
+
+    /**
+     * Membersihkan berkas foto draft sementara jika pengguna membatalkan edit profil.
+     */
+    fun discardDraftProfileAvatar(context: Context, draftPath: String?, savedPath: String?) {
+        if (!draftPath.isNullOrBlank() &&
+            draftPath != savedPath &&
+            File(draftPath).name.startsWith("draft_avatar_")
+        ) {
+            deleteProfileAvatar(draftPath)
+        }
+        clearAllDraftAvatars(context)
+    }
+
+    private fun clearAllDraftAvatars(context: Context) {
+        val filesDraftDir = File(context.filesDir, "avatar_drafts")
+        if (filesDraftDir.exists()) {
+            clearFilesWithPrefix(filesDraftDir, "draft_avatar_")
+        }
+        val cacheDraftDir = File(context.cacheDir, "avatar_drafts")
+        if (cacheDraftDir.exists()) {
+            clearFilesWithPrefix(cacheDraftDir, "draft_avatar_")
+        }
+    }
+
+    private fun clearFilesWithPrefix(directory: File, prefix: String) {
+        directory.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith(prefix)) {
+                file.delete()
+            }
         }
     }
 
@@ -146,7 +264,7 @@ object ImageUtils {
      */
     @Composable
     fun rememberFileBitmap(path: String?, maxDimension: Int = 1280): ImageBitmap? {
-        return remember(path) {
+        return remember(path, maxDimension) {
             if (!path.isNullOrBlank()) {
                 val file = File(path)
                 if (file.exists() && file.length() > 0) {
@@ -161,7 +279,8 @@ object ImageUtils {
                             }
                         }
                         val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeFile(file.absolutePath, decodeOptions)?.asImageBitmap()
+                        val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
+                        decoded?.let { applyExifOrientation(file.absolutePath, it).asImageBitmap() }
                     } catch (e: Exception) {
                         e.printStackTrace()
                         null
@@ -171,9 +290,49 @@ object ImageUtils {
         }
     }
 
+    private fun applyExifOrientation(filePath: String, bitmap: Bitmap): Bitmap {
+        return try {
+            val exif = ExifInterface(filePath)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+                else -> return bitmap
+            }
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            if (rotated != bitmap) {
+                bitmap.recycle()
+            }
+            rotated
+        } catch (_: Throwable) {
+            bitmap
+        }
+    }
+
     /**
      * Helper Composable untuk memuat ImageBitmap dari path lokal secara reaktif & efisien.
      */
     @Composable
     fun rememberProfileBitmap(path: String?): ImageBitmap? = rememberFileBitmap(path, maxDimension = 512)
+
+    /**
+     * Helper Composable resolusi tinggi untuk pratinjau penuh foto profil.
+     */
+    @Composable
+    fun rememberProfilePreviewBitmap(path: String?): ImageBitmap? = rememberFileBitmap(path, maxDimension = 1440)
 }

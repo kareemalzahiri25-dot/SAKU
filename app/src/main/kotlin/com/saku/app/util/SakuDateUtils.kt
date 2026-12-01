@@ -2,25 +2,26 @@ package com.saku.app.util
 
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
 object SakuDateUtils {
 
     private val monthShortId = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
     private val monthShortEn = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    private val monthFullId = listOf(
+        "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+        "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+    )
+    private val monthFullEn = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
 
     private val monthLookup: Map<String, Int> = buildMap {
         monthShortId.forEachIndexed { idx, name -> put(name.lowercase(Locale.ROOT), idx) }
         monthShortEn.forEachIndexed { idx, name -> put(name.lowercase(Locale.ROOT), idx) }
-        val fullId = listOf(
-            "januari", "februari", "maret", "april", "mei", "juni",
-            "juli", "agustus", "september", "oktober", "november", "desember"
-        )
-        val fullEn = listOf(
-            "january", "february", "march", "april", "may", "june",
-            "july", "august", "september", "october", "november", "december"
-        )
-        fullId.forEachIndexed { idx, name -> put(name, idx) }
-        fullEn.forEachIndexed { idx, name -> put(name, idx) }
+        monthFullId.forEachIndexed { idx, name -> put(name.lowercase(Locale.ROOT), idx) }
+        monthFullEn.forEachIndexed { idx, name -> put(name.lowercase(Locale.ROOT), idx) }
     }
 
     fun formatTimestamp(millis: Long, isEn: Boolean = false): String {
@@ -231,6 +232,52 @@ object SakuDateUtils {
             cal.add(Calendar.MONTH, 1)
         }
         return list
+    }
+
+    /** Formats calendar date components into ISO `yyyy-MM-dd`. */
+    fun formatBirthDateIso(year: Int, month1To12: Int, day: Int): String {
+        return String.format(Locale.ROOT, "%04d-%02d-%02d", year, month1To12, day)
+    }
+
+    /** Parses ISO `yyyy-MM-dd` into UTC midnight millis for Material3 `DatePicker`, or null if invalid. */
+    fun parseBirthDateIsoToUtcMillis(isoDate: String): Long? {
+        val match = Regex("""^(\d{4})-(\d{2})-(\d{2})$""").matchEntire(isoDate.trim()) ?: return null
+        val year = match.groupValues[1].toIntOrNull() ?: return null
+        val month1To12 = match.groupValues[2].toIntOrNull() ?: return null
+        val day = match.groupValues[3].toIntOrNull() ?: return null
+        if (month1To12 !in 1..12 || day !in 1..31) return null
+
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            isLenient = false
+            clear()
+            set(year, month1To12 - 1, day, 0, 0, 0)
+        }
+        return runCatching { cal.timeInMillis }.getOrNull()
+    }
+
+    /** Converts UTC midnight millis from Material3 `DatePicker` to ISO `yyyy-MM-dd`. */
+    fun utcMillisToBirthDateIso(utcMillis: Long): String {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return formatBirthDateIso(
+            year = cal.get(Calendar.YEAR),
+            month1To12 = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    /** Formats ISO `yyyy-MM-dd` into a localized display date (e.g. `14 Mei 1998`). */
+    fun formatBirthDateForDisplay(isoDate: String, isEn: Boolean = false): String {
+        val utcMillis = parseBirthDateIsoToUtcMillis(isoDate) ?: return ""
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val monthIdx = cal.get(Calendar.MONTH).coerceIn(0, 11)
+        val month = if (isEn) monthFullEn[monthIdx] else monthFullId[monthIdx]
+        val year = cal.get(Calendar.YEAR)
+        return "$day $month $year"
     }
 
     private fun buildMillis(year: Int, month0To11: Int, day: Int, hour: Int, minute: Int): Long {

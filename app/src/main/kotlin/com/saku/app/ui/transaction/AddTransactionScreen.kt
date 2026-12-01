@@ -244,7 +244,7 @@ fun AddTransactionScreen(
     val pocketsData by resolvedRepository.pocketsData.collectAsState()
     val assetsData by resolvedRepository.assetsData.collectAsState()
     val availablePocketNames = remember(pocketsData) {
-        pocketsData.pockets.map { it.name }.distinct().ifEmpty { listOf("Kebutuhan Pokok") }
+        pocketsData.pockets.map { it.name }.distinct()
     }
     val availableIncomeDestinations = remember(pocketsData) {
         val savingTargets = pocketsData.pockets
@@ -272,7 +272,7 @@ fun AddTransactionScreen(
     var isExpense by remember { mutableStateOf(true) }
     var manualAmount by remember { mutableLongStateOf(0L) }
     var manualPocket by remember {
-        mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok")
+        mutableStateOf(availablePocketNames.firstOrNull() ?: "")
     }
     var manualIncomeDestination by remember { mutableStateOf("Kas Likuid") }
     var manualAssetId by remember { mutableStateOf(defaultAssetId) }
@@ -282,7 +282,7 @@ fun AddTransactionScreen(
 
     // OCR states
     var ocrPocket by remember {
-        mutableStateOf(availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok")
+        mutableStateOf(availablePocketNames.firstOrNull() ?: "")
     }
     var ocrIncomeDestination by remember { mutableStateOf("Kas Likuid") }
     var ocrAssetId by remember { mutableStateOf(defaultAssetId) }
@@ -297,11 +297,12 @@ fun AddTransactionScreen(
     var pendingOverbudgetSave by remember { mutableStateOf<PendingOverbudgetSave?>(null) }
 
     LaunchedEffect(availablePocketNames) {
+        val fallbackPocket = availablePocketNames.firstOrNull() ?: ""
         if (manualPocket !in availablePocketNames) {
-            manualPocket = availablePocketNames.first()
+            manualPocket = fallbackPocket
         }
         if (ocrPocket !in availablePocketNames) {
-            ocrPocket = availablePocketNames.first()
+            ocrPocket = fallbackPocket
         }
     }
     LaunchedEffect(availableIncomeDestinations) {
@@ -635,7 +636,7 @@ fun AddTransactionScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(sakuColors.pillBg)
                             .clickable {
-                                val defaultPocket = availablePocketNames.firstOrNull() ?: "Kebutuhan Pokok"
+                                val defaultPocket = availablePocketNames.firstOrNull() ?: ""
                                 val nowMillis = System.currentTimeMillis()
                                 if (modeTab == 0) {
                                     capturedReceiptUri = null
@@ -886,7 +887,7 @@ fun AddTransactionScreen(
                                     onSelectPocket = { ocrIncomeDestination = it },
                                     localizeName = { strings.localizePocketName(it) }
                                 )
-                            } else {
+                            } else if (availablePocketNames.isNotEmpty()) {
                                 PocketSelectorSection(
                                     label = "${strings.selectPocketLabel}:",
                                     pockets = availablePocketNames,
@@ -909,7 +910,12 @@ fun AddTransactionScreen(
                                 )
                             }
 
-                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
+                            if (ocrCategoryType == CategoryType.INCOME ||
+                                availablePocketNames.isNotEmpty() ||
+                                availableAssets.isNotEmpty()
+                            ) {
+                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
+                            }
 
                             // Editable Expense Name / Merchant
                             Column {
@@ -927,7 +933,7 @@ fun AddTransactionScreen(
                                     singleLine = true,
                                     placeholder = {
                                         Text(
-                                            text = if (isEn) "e.g. Lunch / Supermarket" else "Contoh: Makan Siang / Superindo",
+                                            text = if (isEn) "e.g. Lunch / Supermarket" else "Contoh: Makan Siang / Supermarket",
                                             fontSize = 13.sp,
                                             color = sakuColors.textMuted
                                         )
@@ -1092,13 +1098,15 @@ fun AddTransactionScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             // Contextual Destination / Source Pocket
                             if (isExpense) {
-                                PocketSelectorSection(
-                                    label = "${strings.selectPocketLabel}:",
-                                    pockets = availablePocketNames,
-                                    selectedPocket = manualPocket,
-                                    onSelectPocket = { manualPocket = it },
-                                    localizeName = { strings.localizePocketName(it) }
-                                )
+                                if (availablePocketNames.isNotEmpty()) {
+                                    PocketSelectorSection(
+                                        label = "${strings.selectPocketLabel}:",
+                                        pockets = availablePocketNames,
+                                        selectedPocket = manualPocket,
+                                        onSelectPocket = { manualPocket = it },
+                                        localizeName = { strings.localizePocketName(it) }
+                                    )
+                                }
                             } else {
                                 PocketSelectorSection(
                                     label = if (isEn) "Deposit to Fund Source:" else "Masuk ke Sumber Dana:",
@@ -1122,7 +1130,12 @@ fun AddTransactionScreen(
                                 )
                             }
 
-                            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
+                            if ((isExpense && availablePocketNames.isNotEmpty()) ||
+                                !isExpense ||
+                                availableAssets.isNotEmpty()
+                            ) {
+                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(sakuColors.divider))
+                            }
 
                             // Editable Tanggal & Waktu
                             Column {

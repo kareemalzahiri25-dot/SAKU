@@ -1,6 +1,10 @@
 package com.saku.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -13,6 +17,7 @@ import com.saku.app.ui.auth.RegisterScreen
 import com.saku.app.ui.main.MainScreen
 import com.saku.app.ui.pockets.CreatePocketScreen
 import com.saku.app.ui.pockets.PocketsAndAssetsScreen
+import com.saku.app.ui.profile.BalanceSourcesScreen
 import com.saku.app.ui.profile.EditProfileScreen
 import com.saku.app.ui.profile.GeminiApiScreen
 import com.saku.app.ui.profile.ProfileScreen
@@ -23,6 +28,8 @@ import com.saku.app.ui.transaction.TransactionDetailScreen
 @Composable
 fun MainNavigation(initialRoute: NavKey = Main) {
     val backStack = rememberNavBackStack(initialRoute)
+    var pendingProfileUpdatedNotice by remember { mutableStateOf(false) }
+    var pendingBalanceSourcesUpdatedNotice by remember { mutableStateOf(false) }
 
     NavDisplay(
         backStack = backStack,
@@ -151,18 +158,37 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         },
                         onNavigateToEditProfile = { backStack.add(EditProfile) },
                         onNavigateToGeminiApi = { backStack.add(GeminiApiConfig) },
+                        onNavigateToBalanceSources = { backStack.add(BalanceSources) },
                         onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
                         onLogout = {
                             backStack.clear()
                             backStack.add(Login)
-                        }
+                        },
+                        showProfileUpdatedNotice = pendingProfileUpdatedNotice,
+                        onProfileUpdatedNoticeShown = { pendingProfileUpdatedNotice = false },
+                        showBalanceSourcesUpdatedNotice = pendingBalanceSourcesUpdatedNotice,
+                        onBalanceSourcesUpdatedNoticeShown = { pendingBalanceSourcesUpdatedNotice = false }
                     )
                 }
 
                 // 9. Page Edit Profil (Foto, Nama, Email)
                 entry<EditProfile> {
                     EditProfileScreen(
-                        onNavigateBack = { backStack.removeLastOrNull() }
+                        onNavigateBack = {
+                            if (backStack.lastOrNull() == EditProfile) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
+                        onSaveSuccess = {
+                            pendingProfileUpdatedNotice = true
+                            if (backStack.lastOrNull() == EditProfile) {
+                                backStack.removeLastOrNull()
+                            }
+                            if (backStack.lastOrNull() != Profile) {
+                                backStack.clear()
+                                backStack.add(Profile)
+                            }
+                        }
                     )
                 }
 
@@ -170,6 +196,27 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                 entry<GeminiApiConfig> {
                     GeminiApiScreen(
                         onNavigateBack = { backStack.removeLastOrNull() }
+                    )
+                }
+
+                // 9c. Page Khusus Sumber Saldo
+                entry<BalanceSources> {
+                    BalanceSourcesScreen(
+                        onNavigateBack = {
+                            if (backStack.lastOrNull() == BalanceSources) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
+                        onSaveSuccess = {
+                            pendingBalanceSourcesUpdatedNotice = true
+                            if (backStack.lastOrNull() == BalanceSources) {
+                                backStack.removeLastOrNull()
+                            }
+                            if (backStack.lastOrNull() != Profile) {
+                                backStack.clear()
+                                backStack.add(Profile)
+                            }
+                        }
                     )
                 }
 
