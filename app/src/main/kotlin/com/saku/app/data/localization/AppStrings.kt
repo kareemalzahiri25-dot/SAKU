@@ -885,48 +885,11 @@ fun AppStrings.localizeAssetClass(assetClass: AssetClass): String = when (assetC
     AssetClass.CASH_RESERVE -> if (this == EnglishStrings) "Cash & Gold" else "Tunai & Emas"
 }
 
-fun AppStrings.localizePocketName(name: String): String {
-    if (this != EnglishStrings) return name
-    return when (name) {
-        "Kebutuhan Pokok" -> "Essential Needs"
-        "Dana Darurat" -> "Emergency Fund"
-        "Tabungan Masa Depan" -> "Future Savings"
-        "Keinginan & Hiburan" -> "Wants & Entertainment"
-        "Tagihan & Utilitas" -> "Bills & Utilities"
-        "Hiburan & Hobi" -> "Entertainment & Hobbies"
-        "Langganan & Hiburan Digital" -> "Digital Subscriptions & Fun"
-        "Makan & Minum" -> "Food & Beverage"
-        "Transportasi" -> "Transportation"
-        "Hiburan" -> "Entertainment"
-        else -> name
-    }
-}
+fun AppStrings.localizePocketName(name: String): String =
+    SakuTextLocalization.localizePocketName(name, isEn = (this == EnglishStrings))
 
-fun AppStrings.localizeTransactionTitle(title: String): String {
-    if (this != EnglishStrings) return title
-    return when (title) {
-        "Belanja Supermarket" -> "Supermarket Groceries"
-        "Bensin Pertamax & Tol" -> "Pertamax Fuel & Toll"
-        "Gaji Bulanan Pokok" -> "Monthly Base Salary"
-        "Top Up Reksadana Saham" -> "Equity Mutual Fund Top Up"
-        "Nonton Bioskop & Jajan" -> "Cinema & Snacks"
-        "Beli Emas Antam 1 Gram" -> "Buy 1g Gold Bar"
-        "Fee Proyek Desain UI" -> "UI Design Project Fee"
-        "Token Listrik & Air PDAM" -> "Electricity & Water Bills"
-        "Tagihan Internet Fiber" -> "Fiber Internet Bill"
-        "Belanja Sayur & Dapur" -> "Fresh Groceries & Produce"
-        "Langganan Streaming & Musik" -> "Streaming & Music Subscriptions"
-        "Ojek Online & Commuter" -> "Ride-Hailing & Commuter"
-        "Apotek & Vitamin Harian" -> "Pharmacy & Daily Vitamins"
-        "Servis Rutin & Ganti Oli" -> "Routine Service & Oil Change"
-        "Makan Malam Keluarga" -> "Family Dinner"
-        "Makan Siang & Kopi" -> "Lunch & Coffee"
-        "Hangout Kafe Akhir Pekan" -> "Weekend Cafe Hangout"
-        "Token Listrik & Internet" -> "Electricity & Internet Bills"
-        "Tagihan Utilitas & BBM" -> "Utilities & Fuel"
-        else -> title
-    }
-}
+fun AppStrings.localizeTransactionTitle(title: String): String =
+    SakuTextLocalization.localizeTransactionTitle(title, isEn = (this == EnglishStrings))
 
 fun AppStrings.localizeStatus(status: String): String {
     if (this != EnglishStrings) return status
@@ -951,3 +914,54 @@ fun AppStrings.localizeAssetBadge(badge: String): String {
         else -> badge
     }
 }
+
+data class ReportsUiStrings(
+    val periodCustom: String,
+    val exportShortBtn: String,
+    val jumpToTodayBtn: String,
+    val exportSheetTitle: String,
+    val exportScopeLabel: String,
+    val exportScopeAllInPeriod: String,
+    val exportScopeFiltered: String,
+    val exportFormatLabel: String,
+    val exportFormatXlsxHint: String,
+    val exportFormatCsvHint: String,
+    val exportShareBtn: String,
+    val exportSaveDeviceBtn: String,
+    val exportEmptyWarning: String
+)
+
+private val IndonesianReportsUiStrings = ReportsUiStrings(
+    periodCustom = "Kustom",
+    exportShortBtn = "Ekspor",
+    jumpToTodayBtn = "Periode Ini",
+    exportSheetTitle = "Ekspor Laporan Keuangan",
+    exportScopeLabel = "Cakupan Data",
+    exportScopeAllInPeriod = "Semua transaksi periode ini",
+    exportScopeFiltered = "Hanya tampilan terfilter saat ini",
+    exportFormatLabel = "Format Berkas",
+    exportFormatXlsxHint = "Workbook Excel asli (.xlsx) • 3 Sheet: Ringkasan, Transaksi, Per Kategori",
+    exportFormatCsvHint = "Teks CSV UTF-8 standar (koma) • 1 tabel transaksi untuk impor mentah",
+    exportShareBtn = "Bagikan / Buka",
+    exportSaveDeviceBtn = "Simpan ke Perangkat",
+    exportEmptyWarning = "Belum ada transaksi pada cakupan yang dipilih untuk diekspor."
+)
+
+private val EnglishReportsUiStrings = ReportsUiStrings(
+    periodCustom = "Custom",
+    exportShortBtn = "Export",
+    jumpToTodayBtn = "Current",
+    exportSheetTitle = "Export Financial Report",
+    exportScopeLabel = "Data Scope",
+    exportScopeAllInPeriod = "All transactions in this period",
+    exportScopeFiltered = "Current filtered view only",
+    exportFormatLabel = "File Format",
+    exportFormatXlsxHint = "Native Excel Workbook (.xlsx) • 3 Sheets: Summary, Transactions, By Category",
+    exportFormatCsvHint = "Standard UTF-8 CSV (comma) • Single transaction table for raw import",
+    exportShareBtn = "Share / Open",
+    exportSaveDeviceBtn = "Save to Device",
+    exportEmptyWarning = "No transactions available in the selected scope to export."
+)
+
+val AppStrings.reportsUi: ReportsUiStrings
+    get() = if (this === EnglishStrings) EnglishReportsUiStrings else IndonesianReportsUiStrings

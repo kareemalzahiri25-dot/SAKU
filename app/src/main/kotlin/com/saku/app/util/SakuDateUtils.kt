@@ -280,6 +280,192 @@ object SakuDateUtils {
         return "$day $month $year"
     }
 
+    /** Shifts `(year, month1To12)` by [deltaMonths] and returns the resulting `(year, month1To12)`. */
+    fun shiftMonth(year: Int, month1To12: Int, deltaMonths: Int): Pair<Int, Int> {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, (month1To12 - 1).coerceIn(0, 11))
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, deltaMonths)
+        }
+        return cal.get(Calendar.YEAR) to (cal.get(Calendar.MONTH) + 1)
+    }
+
+    /**
+     * Shifts the active week window by [deltaWeeks] even across month and year boundaries,
+     * returning `(newYear, newMonth1To12, newWeekIndex)`.
+     */
+    fun shiftWeekAcrossMonths(
+        year: Int,
+        month1To12: Int,
+        weekIndex: Int,
+        deltaWeeks: Int,
+        isEn: Boolean = false
+    ): Triple<Int, Int, Int> {
+        val currentWeeks = weeksInMonth(year, month1To12, isEn)
+        if (currentWeeks.isEmpty()) return Triple(year, month1To12, 0)
+        val clampedIdx = weekIndex.coerceIn(0, currentWeeks.lastIndex)
+        val currentStart = currentWeeks[clampedIdx].startMillis
+
+        val shiftedCal = Calendar.getInstance().apply {
+            timeInMillis = currentStart
+            add(Calendar.DAY_OF_MONTH, deltaWeeks * 7)
+        }
+        val targetStartMillis = shiftedCal.timeInMillis
+
+        // Anchor to Thursday (start + 3 days) so ISO month ownership avoids duplicate edge weeks
+        val anchorCal = (shiftedCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_MONTH, 3)
+        }
+        val targetYear = anchorCal.get(Calendar.YEAR)
+        val targetMonth = anchorCal.get(Calendar.MONTH) + 1
+        val targetWeeks = weeksInMonth(targetYear, targetMonth, isEn)
+        val matchedIdx = targetWeeks.indexOfFirst { it.startMillis == targetStartMillis }
+            .takeIf { it >= 0 }
+            ?: targetWeeks.indexOfFirst { anchorCal.timeInMillis in it.startMillis..it.endMillis }
+                .coerceAtLeast(0)
+        return Triple(targetYear, targetMonth, matchedIdx)
+    }
+
+    /** Returns local start (`00:00:00.000`) and end (`23:59:59.999`) millis for [year]/[month1To12]. */
+    fun monthDateBoundsMillis(year: Int, month1To12: Int): Pair<Long, Long> {
+        val startCal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, (month1To12 - 1).coerceIn(0, 11))
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val endCal = (startCal.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        return startCal.timeInMillis to endCal.timeInMillis
+    }
+
+    /** Returns local start (`00:00:00.000` Jan 1) and end (`23:59:59.999` Dec 31) millis for [year]. */
+    fun yearDateBoundsMillis(year: Int): Pair<Long, Long> {
+        val startCal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, Calendar.JANUARY)
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val endCal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, Calendar.DECEMBER)
+            set(Calendar.DAY_OF_MONTH, 31)
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        return startCal.timeInMillis to endCal.timeInMillis
+    }
+
+    /** Converts a Material3 `DatePicker` UTC midnight timestamp to local `00:00:00.000` millis. */
+    fun localDayStartFromUtcPicker(utcMillis: Long): Long {
+        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return Calendar.getInstance().apply {
+            set(
+                utcCal.get(Calendar.YEAR),
+                utcCal.get(Calendar.MONTH),
+                utcCal.get(Calendar.DAY_OF_MONTH),
+                0,
+                0,
+                0
+            )
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /** Converts a Material3 `DatePicker` UTC midnight timestamp to local `23:59:59.999` millis. */
+    fun localDayEndFromUtcPicker(utcMillis: Long): Long {
+        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+        }
+        return Calendar.getInstance().apply {
+            set(
+                utcCal.get(Calendar.YEAR),
+                utcCal.get(Calendar.MONTH),
+                utcCal.get(Calendar.DAY_OF_MONTH),
+                23,
+                59,
+                59
+            )
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    /** Converts local millis into UTC midnight millis suitable for Material3 `DateRangePickerState`. */
+    fun localMillisToUtcPickerMillis(localMillis: Long): Long {
+        val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
+        return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(
+                localCal.get(Calendar.YEAR),
+                localCal.get(Calendar.MONTH),
+                localCal.get(Calendar.DAY_OF_MONTH),
+                0,
+                0,
+                0
+            )
+        }.timeInMillis
+    }
+
+    /** Formats a localized date range such as `1 - 30 Nov 2026` or `28 Des 2026 - 3 Jan 2027`. */
+    fun formatDateRangeShort(startMillis: Long, endMillis: Long, isEn: Boolean = false): String {
+        val monthNames = if (isEn) monthShortEn else monthShortId
+        val startCal = Calendar.getInstance().apply { timeInMillis = minOf(startMillis, endMillis) }
+        val endCal = Calendar.getInstance().apply { timeInMillis = maxOf(startMillis, endMillis) }
+
+        val sDay = startCal.get(Calendar.DAY_OF_MONTH)
+        val sMonthIdx = startCal.get(Calendar.MONTH).coerceIn(0, 11)
+        val sYear = startCal.get(Calendar.YEAR)
+
+        val eDay = endCal.get(Calendar.DAY_OF_MONTH)
+        val eMonthIdx = endCal.get(Calendar.MONTH).coerceIn(0, 11)
+        val eYear = endCal.get(Calendar.YEAR)
+
+        return when {
+            sYear == eYear && sMonthIdx == eMonthIdx && sDay == eDay ->
+                "$sDay ${monthNames[sMonthIdx]} $sYear"
+            sYear == eYear && sMonthIdx == eMonthIdx ->
+                "$sDay - $eDay ${monthNames[eMonthIdx]} $eYear"
+            sYear == eYear ->
+                "$sDay ${monthNames[sMonthIdx]} - $eDay ${monthNames[eMonthIdx]} $eYear"
+            else ->
+                "$sDay ${monthNames[sMonthIdx]} $sYear - $eDay ${monthNames[eMonthIdx]} $eYear"
+        }
+    }
+
+    /** Formats a single local date concisely as `01 Nov 2026`. */
+    fun formatShortDateWithYear(millis: Long, isEn: Boolean = false): String {
+        val monthNames = if (isEn) monthShortEn else monthShortId
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        val day = cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+        val month = monthNames[cal.get(Calendar.MONTH).coerceIn(0, 11)]
+        val year = cal.get(Calendar.YEAR)
+        return "$day $month $year"
+    }
+
+    /** Computes inclusive calendar day count between [startMillis] and [endMillis] (minimum 1). */
+    fun daysBetweenInclusive(startMillis: Long, endMillis: Long): Int {
+        val sUtc = localMillisToUtcPickerMillis(minOf(startMillis, endMillis))
+        val eUtc = localMillisToUtcPickerMillis(maxOf(startMillis, endMillis))
+        return (((eUtc - sUtc) / 86_400_000L).toInt() + 1).coerceAtLeast(1)
+    }
+
     private fun buildMillis(year: Int, month0To11: Int, day: Int, hour: Int, minute: Int): Long {
         return Calendar.getInstance().apply {
             set(Calendar.YEAR, year)

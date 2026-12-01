@@ -21,6 +21,7 @@ import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.SakuPurple
 import com.saku.app.ui.theme.SakuPurpleBg
 import com.saku.app.util.SakuDateUtils
+import com.saku.app.util.SakuExcelExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,13 +33,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileOutputStream
-import java.io.OutputStreamWriter
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.Executors
 import kotlin.math.abs
+
+enum class ExportFormat {
+    XLSX,
+    CSV
+}
 
 interface DataRepository {
     val dashboardData: StateFlow<DashboardSummary>
@@ -212,6 +217,26 @@ interface DataRepository {
         transactions: List<TransactionItem>? = null,
         periodName: String = "Semua Periode"
     ): Uri?
+
+    fun exportTransactionsExcel(
+        context: Context,
+        transactions: List<TransactionItem>? = null,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Uri? = null
+
+    fun exportTransactionsCsvWithMeta(
+        context: Context,
+        transactions: List<TransactionItem>? = null,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Uri? = exportTransactionsCsv(context, transactions, metadata.periodLabel)
+
+    fun writeTransactionsExportToUri(
+        context: Context,
+        targetUri: Uri,
+        format: ExportFormat,
+        transactions: List<TransactionItem>? = null,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Boolean = false
 }
 
 class DefaultDataRepository internal constructor(
@@ -1019,42 +1044,87 @@ class DefaultDataRepository internal constructor(
         transactions: List<TransactionItem>?,
         periodName: String
     ): Uri? {
+        val metadata = SakuExcelExporter.ExportMetadata(
+            periodLabel = periodName,
+            dateRangeText = periodName,
+            scopeLabel = periodName,
+            exportedAtMillis = clockMillis()
+        )
+        return exportTransactionsCsvWithMeta(context, transactions, metadata)
+    }
+
+    override fun exportTransactionsCsvWithMeta(
+        context: Context,
+        transactions: List<TransactionItem>?,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Uri? {
+        return createCachedExportUri(
+            context = context,
+            format = ExportFormat.CSV,
+            transactions = transactions,
+            metadata = metadata
+        )
+    }
+
+    override fun exportTransactionsExcel(
+        context: Context,
+        transactions: List<TransactionItem>?,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Uri? {
+        return createCachedExportUri(
+            context = context,
+            format = ExportFormat.XLSX,
+            transactions = transactions,
+            metadata = metadata
+        )
+    }
+
+    override fun writeTransactionsExportToUri(
+        context: Context,
+        targetUri: Uri,
+        format: ExportFormat,
+        transactions: List<TransactionItem>?,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Boolean {
         return try {
             val listToExport = transactions ?: _transactionsList.value
-            val safePeriod = periodName.replace(" ", "_").replace("▾", "").trim()
+            context.contentResolver.openOutputStream(targetUri)?.use { outputStream ->
+                when (format) {
+                    ExportFormat.XLSX -> SakuExcelExporter.writeXlsx(outputStream, listToExport, metadata)
+                    ExportFormat.CSV -> SakuExcelExporter.writeCsv(outputStream, listToExport, metadata)
+                }
+                true
+            } ?: false
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    private fun createCachedExportUri(
+        context: Context,
+        format: ExportFormat,
+        transactions: List<TransactionItem>?,
+        metadata: SakuExcelExporter.ExportMetadata
+    ): Uri? {
+        return try {
+            val listToExport = transactions ?: _transactionsList.value
             val cacheDir = File(context.cacheDir, "exports")
             if (!cacheDir.exists()) cacheDir.mkdirs()
-            val csvFile = File(cacheDir, "Rekap_Keuangan_SAKU_${safePeriod}.csv")
-
-            val totalIncome = listToExport.filter { !it.isExpense }.sumOf { it.amount }
-            val totalExpense = listToExport.filter { it.isExpense }.sumOf { abs(it.amount) }
-            val netBalance = totalIncome - totalExpense
-
-            FileOutputStream(csvFile).use { fos ->
-                OutputStreamWriter(fos, Charsets.UTF_8).use { writer ->
-                    writer.write("\uFEFF")
-                    writer.write("LAPORAN KEUANGAN SAKU\n")
-                    writer.write("Periode Laporan;$periodName\n")
-                    writer.write("Total Pemasukan;Rp ${formatThousand(totalIncome)}\n")
-                    writer.write("Total Pengeluaran;Rp ${formatThousand(totalExpense)}\n")
-                    writer.write("Saldo Bersih;Rp ${formatThousand(netBalance)}\n")
-                    writer.write("Jumlah Transaksi;${listToExport.size}\n\n")
-
-                    writer.write("ID;Tanggal;Nama Transaksi;Kategori;Pos Kantong;Tipe;Nominal (Rp);Metode;Catatan\n")
-                    listToExport.forEach { tx ->
-                        val typeStr = if (tx.isExpense) "Pengeluaran" else "Pemasukan"
-                        val safeTitle = tx.title.replace("\"", "\"\"").replace(";", ",")
-                        val safeNotes = tx.notes.replace("\"", "\"\"").replace(";", ",")
-                        val safeCat = tx.categoryType.name
-                        val safePocket = tx.pocketName.replace("\"", "\"\"").replace(";", ",")
-                        val safeMethod = tx.method.replace("\"", "\"\"").replace(";", ",")
-                        writer.write("\"${tx.id}\";\"${tx.dateText}\";\"$safeTitle\";\"$safeCat\";\"$safePocket\";\"$typeStr\";${tx.amount};\"$safeMethod\";\"$safeNotes\"\n")
-                    }
-                    writer.flush()
+            val ext = if (format == ExportFormat.XLSX) "xlsx" else "csv"
+            val fileName = SakuExcelExporter.buildExportFileName(
+                periodLabel = metadata.periodLabel,
+                extension = ext,
+                exportedAtMillis = metadata.exportedAtMillis
+            )
+            val exportFile = File(cacheDir, fileName)
+            FileOutputStream(exportFile).use { fos ->
+                when (format) {
+                    ExportFormat.XLSX -> SakuExcelExporter.writeXlsx(fos, listToExport, metadata)
+                    ExportFormat.CSV -> SakuExcelExporter.writeCsv(fos, listToExport, metadata)
                 }
             }
-
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", csvFile)
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", exportFile)
         } catch (e: Exception) {
             e.printStackTrace()
             null

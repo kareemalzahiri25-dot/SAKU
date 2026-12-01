@@ -1,6 +1,8 @@
 package com.saku.app.ui.reports
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,21 +30,31 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.SouthWest
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -79,13 +91,18 @@ import com.saku.app.TransactionDetail
 import com.saku.app.data.CategoryType
 import com.saku.app.data.DataRepository
 import com.saku.app.data.DefaultDataRepository
+import com.saku.app.data.ExportFormat
 import com.saku.app.data.TransactionItem
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.localization.localizeTransactionTitle
+import com.saku.app.data.localization.reportsUi
 import com.saku.app.data.toDetail
 import com.saku.app.util.SakuDateUtils
+import com.saku.app.util.SakuExcelExporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -149,25 +166,40 @@ fun ReportsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val nowCal = remember { Calendar.getInstance() }
+    val currentYear = remember(nowCal) { nowCal.get(Calendar.YEAR) }
+    val currentMonth = remember(nowCal) { nowCal.get(Calendar.MONTH) + 1 }
+
     // 1. Rentang Waktu Laporan State (berbasis tanggal perangkat)
-    var selectedYear by remember { mutableIntStateOf(nowCal.get(Calendar.YEAR)) }
-    var selectedMonth by remember { mutableIntStateOf(nowCal.get(Calendar.MONTH) + 1) } // 1-12
-    var periodTab by remember { mutableIntStateOf(1) } // 0 = Mingguan, 1 = Bulanan, 2 = Tahunan
-    var showMonthPicker by remember { mutableStateOf(false) }
+    var selectedYear by remember { mutableIntStateOf(currentYear) }
+    var selectedMonth by remember { mutableIntStateOf(currentMonth) } // 1-12
+    var periodTab by remember { mutableIntStateOf(1) } // 0 = Mingguan, 1 = Bulanan, 2 = Tahunan, 3 = Kustom
+    var showPeriodPicker by remember { mutableStateOf(false) }
+    var showCustomDateDialog by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportScopeFiltered by remember { mutableStateOf(false) }
+    var selectedExportFormat by remember { mutableStateOf(ExportFormat.XLSX) }
     var selectedCategoryName by remember { mutableStateOf<String?>(null) }
     var showCategoryDetailSheet by remember { mutableStateOf(false) }
+
+    val initialMonthBounds = remember(currentYear, currentMonth) {
+        SakuDateUtils.monthDateBoundsMillis(currentYear, currentMonth)
+    }
+    var customStartMillis by remember { mutableStateOf(initialMonthBounds.first) }
+    var customEndMillis by remember { mutableStateOf(initialMonthBounds.second) }
 
     val weeksInSelectedMonth = remember(selectedYear, selectedMonth, isEn) {
         SakuDateUtils.weeksInMonth(selectedYear, selectedMonth, isEn)
     }
-    var selectedWeekIndex by remember(selectedYear, selectedMonth) {
+    var selectedWeekIndex by remember {
         mutableIntStateOf(
             SakuDateUtils.defaultWeekIndexForMonth(
-                SakuDateUtils.weeksInMonth(selectedYear, selectedMonth, isEn)
+                SakuDateUtils.weeksInMonth(currentYear, currentMonth, isEn)
             )
         )
     }
-    val activeWeekWindow = weeksInSelectedMonth.getOrElse(selectedWeekIndex.coerceIn(0, (weeksInSelectedMonth.size - 1).coerceAtLeast(0))) {
+    val clampedWeekIndex = selectedWeekIndex.coerceIn(0, (weeksInSelectedMonth.size - 1).coerceAtLeast(0))
+    val activeWeekWindow = weeksInSelectedMonth.getOrElse(clampedWeekIndex) {
         SakuDateUtils.WeekWindow(0L, Long.MAX_VALUE, "")
     }
 
@@ -177,21 +209,47 @@ fun ReportsScreen(
 
     val allTransactions by resolvedRepository.allTransactions.collectAsState()
 
-    val monthShortName = if (isEn) monthShortNamesEn[selectedMonth - 1] else monthShortNamesId[selectedMonth - 1]
+    val monthFullName = if (isEn) monthFullNamesEn[selectedMonth - 1] else monthFullNamesId[selectedMonth - 1]
+    val monthBounds = remember(selectedYear, selectedMonth) {
+        SakuDateUtils.monthDateBoundsMillis(selectedYear, selectedMonth)
+    }
     val periodLabel = when (periodTab) {
         0 -> activeWeekWindow.label
-        2 -> "$selectedYear"
-        else -> "$monthShortName $selectedYear"
+        2 -> if (isEn) "Year $selectedYear" else "Tahun $selectedYear"
+        3 -> SakuDateUtils.formatDateRangeShort(customStartMillis, customEndMillis, isEn)
+        else -> "$monthFullName $selectedYear"
+    }
+    val dateRangeSubLabel = when (periodTab) {
+        0 -> activeWeekWindow.label
+        2 -> if (isEn) "1 Jan - 31 Dec $selectedYear" else "1 Jan - 31 Des $selectedYear"
+        3 -> "${SakuDateUtils.daysBetweenInclusive(customStartMillis, customEndMillis)} ${if (isEn) "days" else "hari"}"
+        else -> SakuDateUtils.formatDateRangeShort(monthBounds.first, monthBounds.second, isEn)
+    }
+    val isCurrentPeriod = when (periodTab) {
+        0 -> System.currentTimeMillis() in activeWeekWindow.startMillis..activeWeekWindow.endMillis
+        1 -> selectedYear == currentYear && selectedMonth == currentMonth
+        2 -> selectedYear == currentYear
+        else -> false
     }
 
     // Dynamic Filter by Period (timestampMillis nyata)
-    val periodTransactions = remember(allTransactions, periodTab, selectedMonth, selectedYear, activeWeekWindow) {
+    val periodTransactions = remember(
+        allTransactions,
+        periodTab,
+        selectedMonth,
+        selectedYear,
+        activeWeekWindow,
+        customStartMillis,
+        customEndMillis
+    ) {
         filterTransactionsForPeriod(
             allTransactions = allTransactions,
             periodTab = periodTab,
             selectedYear = selectedYear,
             selectedMonth = selectedMonth,
-            weekWindow = activeWeekWindow
+            weekWindow = activeWeekWindow,
+            customStartMillis = customStartMillis,
+            customEndMillis = customEndMillis
         )
     }
 
@@ -249,12 +307,108 @@ fun ReportsScreen(
     val daysInPeriod = when (periodTab) {
         0 -> 7
         2 -> 365
+        3 -> SakuDateUtils.daysBetweenInclusive(customStartMillis, customEndMillis)
         else -> Calendar.getInstance().apply {
             set(Calendar.YEAR, selectedYear)
             set(Calendar.MONTH, (selectedMonth - 1).coerceIn(0, 11))
         }.getActualMaximum(Calendar.DAY_OF_MONTH)
     }
     val dailyAverage = if (expenseTransactions.isNotEmpty()) totalExpense / daysInPeriod else 0L
+
+    val hasActiveSubFilter = selectedTxFilter != 0 || selectedCategoryName != null
+    val activeSubFilterSummary = buildString {
+        when (selectedTxFilter) {
+            1 -> append(strings.filterExpense)
+            2 -> append(strings.filterIncome)
+            else -> append(strings.filterAll)
+        }
+        if (selectedCategoryName != null) {
+            append(" • ")
+            append(selectedCategoryName)
+        }
+    }
+
+    val saveXlsxLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(SakuExcelExporter.MIME_XLSX)
+    ) { targetUri ->
+        if (targetUri != null) {
+            val exportList = if (exportScopeFiltered && hasActiveSubFilter) filteredTransactions else periodTransactions
+            val scopeText = if (exportScopeFiltered && hasActiveSubFilter) activeSubFilterSummary else strings.reportsUi.exportScopeAllInPeriod
+            val metadata = SakuExcelExporter.ExportMetadata(
+                periodLabel = periodLabel,
+                dateRangeText = dateRangeSubLabel,
+                scopeLabel = scopeText,
+                daysInPeriod = daysInPeriod,
+                isEn = isEn
+            )
+            scope.launch {
+                isExporting = true
+                val ok = withContext(Dispatchers.IO) {
+                    resolvedRepository.writeTransactionsExportToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        format = ExportFormat.XLSX,
+                        transactions = exportList,
+                        metadata = metadata
+                    )
+                }
+                isExporting = false
+                if (ok) {
+                    showExportSheet = false
+                    snackbarHostState.showSnackbar(
+                        if (isEn) "Excel (.xlsx) report saved successfully."
+                        else "Laporan Excel (.xlsx) berhasil disimpan."
+                    )
+                } else {
+                    snackbarHostState.showSnackbar(
+                        if (isEn) "Failed to save Excel report."
+                        else "Gagal menyimpan laporan Excel."
+                    )
+                }
+            }
+        }
+    }
+
+    val saveCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(SakuExcelExporter.MIME_CSV)
+    ) { targetUri ->
+        if (targetUri != null) {
+            val exportList = if (exportScopeFiltered && hasActiveSubFilter) filteredTransactions else periodTransactions
+            val scopeText = if (exportScopeFiltered && hasActiveSubFilter) activeSubFilterSummary else strings.reportsUi.exportScopeAllInPeriod
+            val metadata = SakuExcelExporter.ExportMetadata(
+                periodLabel = periodLabel,
+                dateRangeText = dateRangeSubLabel,
+                scopeLabel = scopeText,
+                daysInPeriod = daysInPeriod,
+                isEn = isEn
+            )
+            scope.launch {
+                isExporting = true
+                val ok = withContext(Dispatchers.IO) {
+                    resolvedRepository.writeTransactionsExportToUri(
+                        context = context,
+                        targetUri = targetUri,
+                        format = ExportFormat.CSV,
+                        transactions = exportList,
+                        metadata = metadata
+                    )
+                }
+                isExporting = false
+                if (ok) {
+                    showExportSheet = false
+                    snackbarHostState.showSnackbar(
+                        if (isEn) "CSV report saved successfully."
+                        else "Laporan CSV berhasil disimpan."
+                    )
+                } else {
+                    snackbarHostState.showSnackbar(
+                        if (isEn) "Failed to save CSV report."
+                        else "Gagal menyimpan laporan CSV."
+                    )
+                }
+            }
+        }
+    }
 
     val rawCategories = listOf(
         CategoryBreakdownData(catFood, foodExpense, foodPct, SakuAmber),
@@ -293,198 +447,139 @@ fun ReportsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // ==========================================
-            // 1. TOP BAR: Title + Month Dropdown + Ekspor Excel (Adaptive ConstraintLayout)
+            // 1. TOP BAR: Title + Export Action
             // ==========================================
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    ConstraintLayout(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                    val (titleRef, periodRef, exportRef) = createRefs()
-                    val topRowBarrier = createBottomBarrier(titleRef, exportRef)
-
-                    Text(
-                        text = strings.reportsTitle,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.constrainAs(titleRef) {
-                            top.linkTo(parent.top)
-                            start.linkTo(parent.start)
-                            end.linkTo(exportRef.start, margin = 12.dp)
-                            width = Dimension.fillToConstraints
-                        }
-                    )
-
-                    // Ekspor Excel Button
-                    Box(
-                        modifier = Modifier
-                            .constrainAs(exportRef) {
-                                top.linkTo(titleRef.top)
-                                bottom.linkTo(titleRef.bottom)
-                                end.linkTo(parent.end)
-                                width = Dimension.preferredWrapContent
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(sakuColors.surface)
-                            .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                            .clickable {
-                                scope.launch {
-                                    val exportTitle = periodLabel
-                                    val uri = resolvedRepository.exportTransactionsCsv(context, filteredTransactions, exportTitle)
-                                    if (uri != null) {
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/csv"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            putExtra(Intent.EXTRA_SUBJECT, "Laporan Keuangan SAKU ($exportTitle)")
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, "Buka atau Bagikan Laporan Excel"))
-                                        snackbarHostState.showSnackbar("Laporan ($exportTitle) berhasil disiapkan.")
-                                    } else {
-                                        snackbarHostState.showSnackbar("Gagal mengekspor laporan.")
-                                    }
-                                }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Excel),
-                                contentDescription = "Export Excel",
-                                tint = sakuColors.primary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = strings.exportExcelBtn,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Month Dropdown Pill / Week Stepper
-                    Row(
-                        modifier = Modifier.constrainAs(periodRef) {
-                            top.linkTo(topRowBarrier, margin = 10.dp)
-                            start.linkTo(parent.start)
-                            end.linkTo(parent.end)
-                            horizontalBias = 0f
-                            width = Dimension.preferredWrapContent
-                        },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (periodTab == 0) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(sakuColors.surface)
-                                    .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
-                                    .clickable(enabled = selectedWeekIndex > 0) {
-                                        selectedWeekIndex = (selectedWeekIndex - 1).coerceAtLeast(0)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.ChevronLeft),
-                                    contentDescription = if (isEn) "Previous week" else "Minggu sebelumnya",
-                                    tint = if (selectedWeekIndex > 0) sakuColors.primary else sakuColors.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-
-                        Box(
+                        Text(
+                            text = strings.reportsTitle,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        val exportBtnLabel = if (adaptive.isNarrowPhone) strings.reportsUi.exportShortBtn else strings.exportExcelBtn
+                        Row(
                             modifier = Modifier
                                 .heightIn(min = 44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(sakuColors.surface)
-                                .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
-                                .clickable { showMonthPicker = true }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
+                                .background(sakuColors.pillBg)
+                                .border(1.dp, sakuColors.primary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    exportScopeFiltered = false
+                                    showExportSheet = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.Excel),
+                                contentDescription = strings.exportExcelBtn,
+                                tint = sakuColors.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "$periodLabel ▾",
-                                fontSize = 12.sp,
+                                text = exportBtnLabel,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark,
+                                color = sakuColors.primary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
-
-                        if (periodTab == 0) {
-                            val maxWeekIdx = (weeksInSelectedMonth.size - 1).coerceAtLeast(0)
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(sakuColors.surface)
-                                    .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
-                                    .clickable(enabled = selectedWeekIndex < maxWeekIdx) {
-                                        selectedWeekIndex = (selectedWeekIndex + 1).coerceAtMost(maxWeekIdx)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.ChevronRight),
-                                    contentDescription = if (isEn) "Next week" else "Minggu berikutnya",
-                                    tint = if (selectedWeekIndex < maxWeekIdx) sakuColors.primary else sakuColors.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
                     }
-                }
                 }
             }
 
             // ==========================================
-            // 2. PERIOD SELECTOR TABS: [Mingguan | Bulanan | Tahunan]
+            // 2. UNIFIED DATE FILTER CARD: Mode Tabs + Stepper + Quick Reset
             // ==========================================
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(sakuColors.trackBg, RoundedCornerShape(20.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        listOf(strings.periodWeekly, strings.periodMonthly, strings.periodYearly).forEachIndexed { index, period ->
-                            val isSelected = periodTab == index
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(17.dp))
-                                    .background(if (isSelected) sakuColors.chipActiveBg else Color.Transparent)
-                                    .clickable { periodTab = index }
-                                    .padding(vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = period,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) sakuColors.chipActiveText else sakuColors.chipInactiveText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                    UnifiedPeriodFilterCard(
+                        periodTab = periodTab,
+                        periodLabel = periodLabel,
+                        dateRangeSubLabel = dateRangeSubLabel,
+                        txCount = periodTransactions.size,
+                        isCurrentPeriod = isCurrentPeriod,
+                        customStartMillis = customStartMillis,
+                        customEndMillis = customEndMillis,
+                        isEn = isEn,
+                        onSelectPeriodTab = { newTab ->
+                            periodTab = newTab
+                        },
+                        onStepPrevious = {
+                            when (periodTab) {
+                                0 -> {
+                                    val (y, m, w) = SakuDateUtils.shiftWeekAcrossMonths(
+                                        year = selectedYear,
+                                        month1To12 = selectedMonth,
+                                        weekIndex = clampedWeekIndex,
+                                        deltaWeeks = -1,
+                                        isEn = isEn
+                                    )
+                                    selectedYear = y
+                                    selectedMonth = m
+                                    selectedWeekIndex = w
+                                }
+                                1 -> {
+                                    val (y, m) = SakuDateUtils.shiftMonth(selectedYear, selectedMonth, -1)
+                                    selectedYear = y
+                                    selectedMonth = m
+                                }
+                                2 -> {
+                                    selectedYear -= 1
+                                }
+                            }
+                        },
+                        onStepNext = {
+                            when (periodTab) {
+                                0 -> {
+                                    val (y, m, w) = SakuDateUtils.shiftWeekAcrossMonths(
+                                        year = selectedYear,
+                                        month1To12 = selectedMonth,
+                                        weekIndex = clampedWeekIndex,
+                                        deltaWeeks = 1,
+                                        isEn = isEn
+                                    )
+                                    selectedYear = y
+                                    selectedMonth = m
+                                    selectedWeekIndex = w
+                                }
+                                1 -> {
+                                    val (y, m) = SakuDateUtils.shiftMonth(selectedYear, selectedMonth, 1)
+                                    selectedYear = y
+                                    selectedMonth = m
+                                }
+                                2 -> {
+                                    selectedYear += 1
+                                }
+                            }
+                        },
+                        onOpenPicker = { showPeriodPicker = true },
+                        onJumpToCurrent = {
+                            selectedYear = currentYear
+                            selectedMonth = currentMonth
+                            val currentWeeks = SakuDateUtils.weeksInMonth(currentYear, currentMonth, isEn)
+                            selectedWeekIndex = SakuDateUtils.defaultWeekIndexForMonth(currentWeeks)
+                            if (periodTab == 3) {
+                                val (s, e) = SakuDateUtils.monthDateBoundsMillis(currentYear, currentMonth)
+                                customStartMillis = s
+                                customEndMillis = e
                             }
                         }
-                    }
+                    )
                 }
             }
 
@@ -510,6 +605,8 @@ fun ReportsScreen(
                                 selectedYear = selectedYear,
                                 selectedMonth = selectedMonth,
                                 weekWindow = activeWeekWindow,
+                                customStartMillis = customStartMillis,
+                                customEndMillis = customEndMillis,
                                 isEn = isEn,
                                 modifier = Modifier.weight(1f)
                             )
@@ -544,6 +641,8 @@ fun ReportsScreen(
                             selectedYear = selectedYear,
                             selectedMonth = selectedMonth,
                             weekWindow = activeWeekWindow,
+                            customStartMillis = customStartMillis,
+                            customEndMillis = customEndMillis,
                             isEn = isEn
                         )
                     }
@@ -878,32 +977,187 @@ fun ReportsScreen(
     }
 
     // ==========================================
-    // 7. MONTH-YEAR PICKER MODAL BOTTOM SHEET
+    // 7. CONTEXTUAL PERIOD PICKER MODAL BOTTOM SHEET
     // ==========================================
-    if (showMonthPicker) {
+    if (showPeriodPicker) {
         ModalBottomSheet(
-            onDismissRequest = { showMonthPicker = false },
+            onDismissRequest = { showPeriodPicker = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = sakuColors.surface
         ) {
-            MonthYearPickerSheet(
+            PeriodPickerSheet(
+                periodTab = periodTab,
                 initialYear = selectedYear,
                 initialMonth = selectedMonth,
+                initialWeekIndex = clampedWeekIndex,
+                customStartMillis = customStartMillis,
+                customEndMillis = customEndMillis,
+                allTransactions = allTransactions,
                 isEn = isEn,
-                primaryColor = sakuColors.primary,
-                trackColor = sakuColors.trackBg,
-                textColor = sakuColors.title,
-                borderColor = sakuColors.border,
-                onApply = { year, month ->
+                onApplyWeek = { year, month, weekIdx ->
                     selectedYear = year
                     selectedMonth = month
-                    showMonthPicker = false
-                    scope.launch {
-                        val mName = if (isEn) monthFullNamesEn[month - 1] else monthFullNamesId[month - 1]
-                        snackbarHostState.showSnackbar("Laporan disaring ke $mName $year")
+                    selectedWeekIndex = weekIdx
+                    showPeriodPicker = false
+                    val chosen = SakuDateUtils.weeksInMonth(year, month, isEn).getOrNull(weekIdx)?.label.orEmpty()
+                    if (chosen.isNotBlank()) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (isEn) "Report filtered to $chosen" else "Laporan disaring ke $chosen"
+                            )
+                        }
                     }
                 },
-                onCancel = { showMonthPicker = false }
+                onApplyMonth = { year, month ->
+                    selectedYear = year
+                    selectedMonth = month
+                    val weeks = SakuDateUtils.weeksInMonth(year, month, isEn)
+                    selectedWeekIndex = SakuDateUtils.defaultWeekIndexForMonth(weeks)
+                    showPeriodPicker = false
+                    scope.launch {
+                        val mName = if (isEn) monthFullNamesEn[month - 1] else monthFullNamesId[month - 1]
+                        snackbarHostState.showSnackbar(
+                            if (isEn) "Report filtered to $mName $year" else "Laporan disaring ke $mName $year"
+                        )
+                    }
+                },
+                onApplyYear = { year ->
+                    selectedYear = year
+                    showPeriodPicker = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (isEn) "Report filtered to year $year" else "Laporan disaring ke tahun $year"
+                        )
+                    }
+                },
+                onApplyCustomRange = { startMs, endMs ->
+                    customStartMillis = startMs
+                    customEndMillis = endMs
+                    showPeriodPicker = false
+                    val rangeLabel = SakuDateUtils.formatDateRangeShort(startMs, endMs, isEn)
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (isEn) "Report filtered to $rangeLabel" else "Laporan disaring ke $rangeLabel"
+                        )
+                    }
+                },
+                onOpenCalendarRange = {
+                    showPeriodPicker = false
+                    showCustomDateDialog = true
+                },
+                onCancel = { showPeriodPicker = false }
+            )
+        }
+    }
+
+    // ==========================================
+    // 8. MATERIAL 3 CUSTOM DATE RANGE DIALOG
+    // ==========================================
+    if (showCustomDateDialog) {
+        CustomDateRangePickerDialog(
+            initialStartMillis = customStartMillis,
+            initialEndMillis = customEndMillis,
+            isEn = isEn,
+            onDismiss = { showCustomDateDialog = false },
+            onConfirm = { startMs, endMs ->
+                customStartMillis = startMs
+                customEndMillis = endMs
+                showCustomDateDialog = false
+                val rangeLabel = SakuDateUtils.formatDateRangeShort(startMs, endMs, isEn)
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (isEn) "Report filtered to $rangeLabel" else "Laporan disaring ke $rangeLabel"
+                    )
+                }
+            }
+        )
+    }
+
+    // ==========================================
+    // 9. EXPORT REPORT (.XLSX / .CSV) BOTTOM SHEET
+    // ==========================================
+    if (showExportSheet) {
+        val exportList = if (exportScopeFiltered && hasActiveSubFilter) filteredTransactions else periodTransactions
+        val scopeText = if (exportScopeFiltered && hasActiveSubFilter) activeSubFilterSummary else strings.reportsUi.exportScopeAllInPeriod
+        ModalBottomSheet(
+            onDismissRequest = { if (!isExporting) showExportSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = sakuColors.surface
+        ) {
+            ExportReportSheet(
+                periodLabel = periodLabel,
+                dateRangeSubLabel = dateRangeSubLabel,
+                periodTxCount = periodTransactions.size,
+                filteredTxCount = filteredTransactions.size,
+                hasActiveSubFilter = hasActiveSubFilter,
+                activeSubFilterSummary = activeSubFilterSummary,
+                exportScopeFiltered = exportScopeFiltered,
+                selectedFormat = selectedExportFormat,
+                isExporting = isExporting,
+                isEn = isEn,
+                onSelectScopeFiltered = { exportScopeFiltered = it },
+                onSelectFormat = { selectedExportFormat = it },
+                onShareExport = {
+                    if (exportList.isEmpty() || isExporting) return@ExportReportSheet
+                    val metadata = SakuExcelExporter.ExportMetadata(
+                        periodLabel = periodLabel,
+                        dateRangeText = dateRangeSubLabel,
+                        scopeLabel = scopeText,
+                        daysInPeriod = daysInPeriod,
+                        isEn = isEn
+                    )
+                    scope.launch {
+                        isExporting = true
+                        val uri = withContext(Dispatchers.IO) {
+                            when (selectedExportFormat) {
+                                ExportFormat.XLSX -> resolvedRepository.exportTransactionsExcel(context, exportList, metadata)
+                                ExportFormat.CSV -> resolvedRepository.exportTransactionsCsvWithMeta(context, exportList, metadata)
+                            }
+                        }
+                        isExporting = false
+                        if (uri != null) {
+                            val mime = if (selectedExportFormat == ExportFormat.XLSX) {
+                                SakuExcelExporter.MIME_XLSX
+                            } else {
+                                SakuExcelExporter.MIME_CSV
+                            }
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = mime
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                putExtra(
+                                    Intent.EXTRA_SUBJECT,
+                                    if (isEn) "SAKU Financial Report ($periodLabel)" else "Laporan Keuangan SAKU ($periodLabel)"
+                                )
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            showExportSheet = false
+                            context.startActivity(
+                                Intent.createChooser(
+                                    shareIntent,
+                                    if (isEn) "Open or Share Report" else "Buka atau Bagikan Laporan"
+                                )
+                            )
+                            snackbarHostState.showSnackbar(
+                                if (isEn) "Report ($periodLabel) is ready." else "Laporan ($periodLabel) berhasil disiapkan."
+                            )
+                        } else {
+                            snackbarHostState.showSnackbar(
+                                if (isEn) "Failed to export report." else "Gagal mengekspor laporan."
+                            )
+                        }
+                    }
+                },
+                onSaveToDevice = {
+                    if (exportList.isEmpty() || isExporting) return@ExportReportSheet
+                    val ext = if (selectedExportFormat == ExportFormat.XLSX) "xlsx" else "csv"
+                    val suggestedName = SakuExcelExporter.buildExportFileName(periodLabel, ext)
+                    if (selectedExportFormat == ExportFormat.XLSX) {
+                        saveXlsxLauncher.launch(suggestedName)
+                    } else {
+                        saveCsvLauncher.launch(suggestedName)
+                    }
+                },
+                onClose = { if (!isExporting) showExportSheet = false }
             )
         }
     }
@@ -918,12 +1172,17 @@ internal fun filterTransactionsForPeriod(
     periodTab: Int,
     selectedYear: Int,
     selectedMonth: Int,
-    weekWindow: SakuDateUtils.WeekWindow
+    weekWindow: SakuDateUtils.WeekWindow,
+    customStartMillis: Long = 0L,
+    customEndMillis: Long = Long.MAX_VALUE
 ): List<TransactionItem> {
+    val safeStart = minOf(customStartMillis, customEndMillis)
+    val safeEnd = maxOf(customStartMillis, customEndMillis)
     return allTransactions.filter { tx ->
         when (periodTab) {
             0 -> tx.timestampMillis in weekWindow.startMillis..weekWindow.endMillis
             2 -> SakuDateUtils.isInYear(tx.timestampMillis, selectedYear)
+            3 -> tx.timestampMillis in safeStart..safeEnd
             else -> SakuDateUtils.isInYearMonth(tx.timestampMillis, selectedYear, selectedMonth)
         }
     }
@@ -1002,6 +1261,31 @@ internal fun buildYearlyChartBars(
     }
 }
 
+internal fun buildCustomChartBars(
+    allTransactions: List<TransactionItem>,
+    startMillis: Long,
+    endMillis: Long,
+    isEn: Boolean
+): List<Triple<String, String, Long>> {
+    val safeStart = minOf(startMillis, endMillis)
+    val safeEnd = maxOf(startMillis, endMillis)
+    val totalDays = SakuDateUtils.daysBetweenInclusive(safeStart, safeEnd)
+    val bucketCount = if (totalDays <= 7) totalDays else 6
+    val spanMillis = (safeEnd - safeStart).coerceAtLeast(1L)
+    val bucketSize = (spanMillis + bucketCount) / bucketCount
+
+    return (0 until bucketCount).map { idx ->
+        val bStart = safeStart + idx * bucketSize
+        val bEnd = if (idx == bucketCount - 1) safeEnd else (safeStart + (idx + 1) * bucketSize - 1L).coerceAtMost(safeEnd)
+        val total = allTransactions
+            .filter { it.isExpense && it.timestampMillis in bStart..bEnd }
+            .sumOf { abs(it.amount) }
+        val shortLabel = SakuDateUtils.formatShortDayMonth(bStart, isEn)
+        val fullLabel = SakuDateUtils.formatDateRangeShort(bStart, bEnd, isEn)
+        Triple(shortLabel, fullLabel, total)
+    }
+}
+
 data class CategoryBreakdownData(
     val name: String,
     val amount: Long,
@@ -1021,6 +1305,8 @@ private fun TotalExpenseTrendCard(
     selectedYear: Int,
     selectedMonth: Int,
     weekWindow: SakuDateUtils.WeekWindow,
+    customStartMillis: Long,
+    customEndMillis: Long,
     isEn: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1036,9 +1322,10 @@ private fun TotalExpenseTrendCard(
         Column {
             Text(
                 text = when (periodTab) {
-                    0 -> if (isEn) "Total Weekly Expenses" else "Total Pengeluaran Minggu Ini"
-                    2 -> if (isEn) "Total Yearly Expenses" else "Total Pengeluaran Tahun Ini"
-                    else -> if (isEn) "Total Monthly Expenses" else "Total Pengeluaran Bulan Ini"
+                    0 -> if (isEn) "Total Weekly Expenses" else "Total Pengeluaran Mingguan"
+                    2 -> if (isEn) "Total Yearly Expenses" else "Total Pengeluaran Tahunan"
+                    3 -> if (isEn) "Total Custom Range Expenses" else "Total Pengeluaran Rentang Kustom"
+                    else -> if (isEn) "Total Monthly Expenses" else "Total Pengeluaran Bulanan"
                 },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -1113,6 +1400,8 @@ private fun TotalExpenseTrendCard(
                 selectedYear = selectedYear,
                 selectedMonth = selectedMonth,
                 weekWindow = weekWindow,
+                customStartMillis = customStartMillis,
+                customEndMillis = customEndMillis,
                 isEn = isEn,
                 primaryColor = sakuColors.primary,
                 trackColor = sakuColors.trackBg,
@@ -1364,6 +1653,8 @@ fun ExpenseCoordinateBarChart(
     selectedYear: Int,
     selectedMonth: Int,
     weekWindow: SakuDateUtils.WeekWindow,
+    customStartMillis: Long = 0L,
+    customEndMillis: Long = Long.MAX_VALUE,
     isEn: Boolean = false,
     primaryColor: Color,
     trackColor: Color,
@@ -1371,7 +1662,9 @@ fun ExpenseCoordinateBarChart(
     titleColor: Color = Color.Unspecified,
     textSecondary: Color
 ) {
-    var selectedBarIndex by remember(periodTab, selectedYear, selectedMonth, weekWindow) { mutableIntStateOf(-1) }
+    var selectedBarIndex by remember(periodTab, selectedYear, selectedMonth, weekWindow, customStartMillis, customEndMillis) {
+        mutableIntStateOf(-1)
+    }
 
     // Generate bars dynamically from allTransactions
     val barsData: List<Triple<String, String, Long>> = remember(
@@ -1380,11 +1673,14 @@ fun ExpenseCoordinateBarChart(
         selectedYear,
         selectedMonth,
         weekWindow,
+        customStartMillis,
+        customEndMillis,
         isEn
     ) {
         when (periodTab) {
             0 -> buildWeeklyChartBars(allTransactions, weekWindow, isEn)
             2 -> buildYearlyChartBars(allTransactions, selectedYear, isEn)
+            3 -> buildCustomChartBars(allTransactions, customStartMillis, customEndMillis, isEn)
             else -> buildMonthlyChartBars(allTransactions, selectedYear, selectedMonth, isEn)
         }
     }
@@ -1915,25 +2211,296 @@ fun CategoryDetailSheet(
     }
 }
 
+@Composable
+private fun UnifiedPeriodFilterCard(
+    periodTab: Int,
+    periodLabel: String,
+    dateRangeSubLabel: String,
+    txCount: Int,
+    isCurrentPeriod: Boolean,
+    customStartMillis: Long,
+    customEndMillis: Long,
+    isEn: Boolean,
+    onSelectPeriodTab: (Int) -> Unit,
+    onStepPrevious: () -> Unit,
+    onStepNext: () -> Unit,
+    onOpenPicker: () -> Unit,
+    onJumpToCurrent: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val strings = LocalAppStrings.current
+    val tabs = listOf(
+        strings.periodWeekly,
+        strings.periodMonthly,
+        strings.periodYearly,
+        strings.reportsUi.periodCustom
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.surface, RoundedCornerShape(20.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Row 1: 4-Mode Segmented Control
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(sakuColors.trackBg, RoundedCornerShape(14.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            tabs.forEachIndexed { index, label ->
+                val isSelected = periodTab == index
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (isSelected) sakuColors.chipActiveBg else Color.Transparent)
+                        .clickable { onSelectPeriodTab(index) }
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AutoFitSingleLineText(
+                        text = label,
+                        color = if (isSelected) sakuColors.chipActiveText else sakuColors.chipInactiveText,
+                        maxFontSize = 12.sp,
+                        minFontSize = 9.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+
+        // Row 2: Period Navigator (< [Calendar + Label] >) or Custom Start -> End Pills
+        if (periodTab == 3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CustomDateChip(
+                    label = if (isEn) "From" else "Dari",
+                    value = SakuDateUtils.formatShortDateWithYear(customStartMillis, isEn),
+                    onClick = onOpenPicker,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                    contentDescription = null,
+                    tint = sakuColors.textSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                CustomDateChip(
+                    label = if (isEn) "To" else "Sampai",
+                    value = SakuDateUtils.formatShortDateWithYear(customEndMillis, isEn),
+                    onClick = onOpenPicker,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.trackBg)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onStepPrevious),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.ChevronLeft),
+                        contentDescription = if (isEn) "Previous period" else "Periode sebelumnya",
+                        tint = sakuColors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.trackBg)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenPicker)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CalendarToday,
+                        contentDescription = null,
+                        tint = sakuColors.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = periodLabel,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = sakuColors.title,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = if (isEn) "Select period" else "Pilih periode",
+                        tint = sakuColors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.trackBg)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onStepNext),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = SakuIcons.ChevronRight),
+                        contentDescription = if (isEn) "Next period" else "Periode berikutnya",
+                        tint = sakuColors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Row 3: Context Summary Strip + Quick Reset
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "$dateRangeSubLabel • $txCount ${if (isEn) "Transactions" else "Transaksi"}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = sakuColors.textSecondary,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!isCurrentPeriod) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(sakuColors.pillBg)
+                        .clickable(onClick = onJumpToCurrent)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = strings.reportsUi.jumpToTodayBtn,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = sakuColors.primary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomDateChip(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    Column(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(sakuColors.trackBg)
+            .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = sakuColors.textSecondary,
+            maxLines = 1
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.CalendarToday,
+                contentDescription = null,
+                tint = sakuColors.primary,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            AutoFitSingleLineText(
+                text = value,
+                color = sakuColors.title,
+                maxFontSize = 12.sp,
+                minFontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
 /**
- * Bottom Sheet for picking Month and Year
+ * Contextual Bottom Sheet for picking Week, Month, Year, or Custom Date Presets
  */
 @Composable
-fun MonthYearPickerSheet(
+private fun PeriodPickerSheet(
+    periodTab: Int,
     initialYear: Int,
     initialMonth: Int,
+    initialWeekIndex: Int,
+    customStartMillis: Long,
+    customEndMillis: Long,
+    allTransactions: List<TransactionItem>,
     isEn: Boolean,
-    primaryColor: Color,
-    trackColor: Color,
-    textColor: Color,
-    borderColor: Color,
-    onApply: (year: Int, month: Int) -> Unit,
+    onApplyWeek: (year: Int, month: Int, weekIndex: Int) -> Unit,
+    onApplyMonth: (year: Int, month: Int) -> Unit,
+    onApplyYear: (year: Int) -> Unit,
+    onApplyCustomRange: (startMillis: Long, endMillis: Long) -> Unit,
+    onOpenCalendarRange: () -> Unit,
     onCancel: () -> Unit
 ) {
-    var tempYear by remember { mutableIntStateOf(initialYear) }
-    var tempMonth by remember { mutableIntStateOf(initialMonth) }
+    val sakuColors = LocalSakuColors.current
+    val nowCal = remember { Calendar.getInstance() }
+    val currentYear = remember(nowCal) { nowCal.get(Calendar.YEAR) }
+    val currentMonth = remember(nowCal) { nowCal.get(Calendar.MONTH) + 1 }
+    val nowMillis = remember { System.currentTimeMillis() }
+
+    var tempYear by remember(initialYear) { mutableIntStateOf(initialYear) }
+    var tempMonth by remember(initialMonth) { mutableIntStateOf(initialMonth) }
+    var tempWeekIdx by remember(initialWeekIndex) { mutableIntStateOf(initialWeekIndex) }
+    var decadeStartYear by remember(initialYear) { mutableIntStateOf((initialYear / 9) * 9) }
 
     val months = if (isEn) monthShortNamesEn else monthShortNamesId
+    val fullMonths = if (isEn) monthFullNamesEn else monthFullNamesId
 
     Box(
         modifier = Modifier.fillMaxWidth(),
@@ -1944,126 +2511,989 @@ fun MonthYearPickerSheet(
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-        Text(
-            text = if (isEn) "Select Report Period" else "Pilih Periode Laporan",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = textColor
-        )
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // Year Selector Controls: [< 2026 >]
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(trackColor, RoundedCornerShape(12.dp))
-                .padding(vertical = 4.dp, horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { tempYear -= 1 }) {
-                Icon(
-                    painter = painterResource(id = SakuIcons.ChevronLeft),
-                    contentDescription = "Tahun Sebelumnya",
-                    tint = primaryColor
-                )
-            }
             Text(
-                text = tempYear.toString(),
-                fontSize = 17.sp,
+                text = when (periodTab) {
+                    0 -> if (isEn) "Select Report Week" else "Pilih Minggu Laporan"
+                    2 -> if (isEn) "Select Report Year" else "Pilih Tahun Laporan"
+                    3 -> if (isEn) "Select Date Range" else "Pilih Rentang Tanggal"
+                    else -> if (isEn) "Select Report Month" else "Pilih Bulan Laporan"
+                },
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = textColor
+                color = sakuColors.title
             )
-            IconButton(onClick = { tempYear += 1 }) {
-                Icon(
-                    painter = painterResource(id = SakuIcons.ChevronRight),
-                    contentDescription = "Tahun Berikutnya",
-                    tint = primaryColor
-                )
-            }
-        }
 
-        Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-        // 12 Months Grid (4 columns x 3 rows)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (row in 0 until 3) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    for (col in 0 until 4) {
-                        val monthIndex = row * 4 + col + 1
-                        val isSelected = tempMonth == monthIndex
+            when (periodTab) {
+                0 -> {
+                    // Weekly Mode: Year/Month Stepper + Week List
+                    val weeks = remember(tempYear, tempMonth, isEn) {
+                        SakuDateUtils.weeksInMonth(tempYear, tempMonth, isEn)
+                    }
+                    val safeWeekIdx = tempWeekIdx.coerceIn(0, (weeks.size - 1).coerceAtLeast(0))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(sakuColors.trackBg, RoundedCornerShape(12.dp))
+                            .padding(vertical = 4.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = {
+                            val (ny, nm) = SakuDateUtils.shiftMonth(tempYear, tempMonth, -1)
+                            tempYear = ny
+                            tempMonth = nm
+                            tempWeekIdx = 0
+                        }) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ChevronLeft),
+                                contentDescription = if (isEn) "Previous month" else "Bulan sebelumnya",
+                                tint = sakuColors.primary
+                            )
+                        }
+                        Text(
+                            text = "${fullMonths[tempMonth - 1]} $tempYear",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title
+                        )
+                        IconButton(onClick = {
+                            val (ny, nm) = SakuDateUtils.shiftMonth(tempYear, tempMonth, 1)
+                            tempYear = ny
+                            tempMonth = nm
+                            tempWeekIdx = 0
+                        }) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ChevronRight),
+                                contentDescription = if (isEn) "Next month" else "Bulan berikutnya",
+                                tint = sakuColors.primary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        weeks.forEachIndexed { idx, week ->
+                            val isSelected = safeWeekIdx == idx
+                            val isThisWeek = nowMillis in week.startMillis..week.endMillis
+                            val countInWeek = remember(allTransactions, week) {
+                                allTransactions.count { it.timestampMillis in week.startMillis..week.endMillis }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) sakuColors.primary.copy(alpha = 0.12f) else sakuColors.trackBg)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) sakuColors.primary else sakuColors.border,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { tempWeekIdx = idx }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${if (isEn) "Week" else "Minggu"} ${idx + 1}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) sakuColors.primary else sakuColors.textSecondary
+                                        )
+                                        if (isThisWeek) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(sakuColors.pillBg)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isEn) "This week" else "Minggu ini",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = sakuColors.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = week.label,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sakuColors.title,
+                                        style = TextStyle(fontFeatureSettings = "tnum")
+                                    )
+                                }
+                                Text(
+                                    text = "$countInWeek tx",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = sakuColors.textSecondary,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onCancel,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = sakuColors.trackBg,
+                                contentColor = sakuColors.title
+                            )
+                        ) {
+                            Text(text = if (isEn) "Cancel" else "Batal", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = { onApplyWeek(tempYear, tempMonth, safeWeekIdx) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = sakuColors.primary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(text = if (isEn) "Apply" else "Terapkan", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                2 -> {
+                    // Yearly Mode: 3x3 Year Grid with decade stepper
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(sakuColors.trackBg, RoundedCornerShape(12.dp))
+                            .padding(vertical = 4.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { decadeStartYear -= 9 }) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ChevronLeft),
+                                contentDescription = if (isEn) "Previous years" else "Rentang tahun sebelumnya",
+                                tint = sakuColors.primary
+                            )
+                        }
+                        Text(
+                            text = "$decadeStartYear – ${decadeStartYear + 8}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        IconButton(onClick = { decadeStartYear += 9 }) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ChevronRight),
+                                contentDescription = if (isEn) "Next years" else "Rentang tahun berikutnya",
+                                tint = sakuColors.primary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (row in 0 until 3) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                for (col in 0 until 3) {
+                                    val yr = decadeStartYear + row * 3 + col
+                                    val isSelected = tempYear == yr
+                                    val hasTx = remember(allTransactions, yr) {
+                                        allTransactions.any { SakuDateUtils.isInYear(it.timestampMillis, yr) }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 52.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isSelected) sakuColors.primary else sakuColors.trackBg)
+                                            .border(
+                                                1.dp,
+                                                if (isSelected) sakuColors.primary else sakuColors.border,
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable { tempYear = yr }
+                                            .padding(vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = yr.toString(),
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) Color.White else sakuColors.title,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                        if (hasTx) {
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .background(
+                                                        if (isSelected) Color.White else SakuEmerald,
+                                                        CircleShape
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onCancel,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = sakuColors.trackBg,
+                                contentColor = sakuColors.title
+                            )
+                        ) {
+                            Text(text = if (isEn) "Cancel" else "Batal", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = { onApplyYear(tempYear) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = sakuColors.primary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(text = if (isEn) "Apply" else "Terapkan", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                3 -> {
+                    // Custom Range Mode: Quick Presets + Open Full Calendar Range Picker
+                    val currentRangeLabel = SakuDateUtils.formatDateRangeShort(customStartMillis, customEndMillis, isEn)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(sakuColors.trackBg)
+                            .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                            .padding(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (isEn) "Active Range" else "Rentang Aktif",
+                                fontSize = 11.sp,
+                                color = sakuColors.textSecondary
+                            )
+                            Text(
+                                text = currentRangeLabel,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = sakuColors.title,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    val presets = remember(nowMillis, currentYear, currentMonth, isEn) {
+                        val todayEnd = Calendar.getInstance().apply {
+                            timeInMillis = nowMillis
+                            set(Calendar.HOUR_OF_DAY, 23)
+                            set(Calendar.MINUTE, 59)
+                            set(Calendar.SECOND, 59)
+                            set(Calendar.MILLISECOND, 999)
+                        }.timeInMillis
+                        val last7Start = Calendar.getInstance().apply {
+                            timeInMillis = todayEnd
+                            add(Calendar.DAY_OF_MONTH, -6)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                        val last30Start = Calendar.getInstance().apply {
+                            timeInMillis = todayEnd
+                            add(Calendar.DAY_OF_MONTH, -29)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        }.timeInMillis
+                        val thisMonthBounds = SakuDateUtils.monthDateBoundsMillis(currentYear, currentMonth)
+                        val (prevY, prevM) = SakuDateUtils.shiftMonth(currentYear, currentMonth, -1)
+                        val prevMonthBounds = SakuDateUtils.monthDateBoundsMillis(prevY, prevM)
+                        val ytdStart = SakuDateUtils.yearDateBoundsMillis(currentYear).first
+
+                        listOf(
+                            Triple(if (isEn) "Last 7 Days" else "7 Hari Terakhir", last7Start, todayEnd),
+                            Triple(if (isEn) "Last 30 Days" else "30 Hari Terakhir", last30Start, todayEnd),
+                            Triple(if (isEn) "This Month" else "Bulan Ini", thisMonthBounds.first, thisMonthBounds.second),
+                            Triple(if (isEn) "Last Month" else "Bulan Lalu", prevMonthBounds.first, prevMonthBounds.second),
+                            Triple(if (isEn) "Year to Date ($currentYear)" else "Tahun Berjalan ($currentYear)", ytdStart, todayEnd)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        presets.forEach { (title, sMs, eMs) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(sakuColors.trackBg)
+                                    .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                                    .clickable { onApplyCustomRange(sMs, eMs) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = title,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = sakuColors.title
+                                )
+                                Text(
+                                    text = SakuDateUtils.formatDateRangeShort(sMs, eMs, isEn),
+                                    fontSize = 11.sp,
+                                    color = sakuColors.textSecondary,
+                                    style = TextStyle(fontFeatureSettings = "tnum")
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    Button(
+                        onClick = onOpenCalendarRange,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = sakuColors.primary,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CalendarToday,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isEn) "Pick Dates on Calendar" else "Pilih Tanggal di Kalender",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                else -> {
+                    // Monthly Mode: Quick Presets + Year Stepper + 4x3 Month Grid with tx dot indicators
+                    val (prevY, prevM) = remember(currentYear, currentMonth) {
+                        SakuDateUtils.shiftMonth(currentYear, currentMonth, -1)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) primaryColor else trackColor)
-                                .border(
-                                    1.dp,
-                                    if (isSelected) primaryColor else borderColor,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable { tempMonth = monthIndex }
-                                .padding(vertical = 12.dp),
+                                .background(sakuColors.pillBg)
+                                .clickable {
+                                    tempYear = currentYear
+                                    tempMonth = currentMonth
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = months[monthIndex - 1],
-                                fontSize = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else textColor
+                                text = if (isEn) "This Month" else "Bulan Ini",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sakuColors.primary
                             )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(sakuColors.trackBg)
+                                .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    tempYear = prevY
+                                    tempMonth = prevM
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isEn) "Last Month" else "Bulan Lalu",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sakuColors.title
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(sakuColors.trackBg, RoundedCornerShape(12.dp))
+                            .padding(vertical = 4.dp, horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { tempYear -= 1 }) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ChevronLeft),
+                                contentDescription = if (isEn) "Previous year" else "Tahun Sebelumnya",
+                                tint = sakuColors.primary
+                            )
+                        }
+                        Text(
+                            text = tempYear.toString(),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                        IconButton(onClick = { tempYear += 1 }) {
+                            Icon(
+                                painter = painterResource(id = SakuIcons.ChevronRight),
+                                contentDescription = if (isEn) "Next year" else "Tahun Berikutnya",
+                                tint = sakuColors.primary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (row in 0 until 3) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                for (col in 0 until 4) {
+                                    val monthIndex = row * 4 + col + 1
+                                    val isSelected = tempMonth == monthIndex
+                                    val hasTx = remember(allTransactions, tempYear, monthIndex) {
+                                        allTransactions.any { SakuDateUtils.isInYearMonth(it.timestampMillis, tempYear, monthIndex) }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isSelected) sakuColors.primary else sakuColors.trackBg)
+                                            .border(
+                                                1.dp,
+                                                if (isSelected) sakuColors.primary else sakuColors.border,
+                                                RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable { tempMonth = monthIndex }
+                                            .padding(vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = months[monthIndex - 1],
+                                            fontSize = 13.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) Color.White else sakuColors.title
+                                        )
+                                        if (hasTx) {
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(4.dp)
+                                                    .background(
+                                                        if (isSelected) Color.White else SakuEmerald,
+                                                        CircleShape
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(22.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = onCancel,
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = sakuColors.trackBg,
+                                contentColor = sakuColors.title
+                            )
+                        ) {
+                            Text(text = if (isEn) "Cancel" else "Batal", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = { onApplyMonth(tempYear, tempMonth) },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = sakuColors.primary,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(text = if (isEn) "Apply" else "Terapkan", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
-
-        Spacer(modifier = Modifier.height(26.dp))
-
-        // Action Buttons: Terapkan & Batal
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Button(
-                onClick = onCancel,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = trackColor,
-                    contentColor = textColor
-                )
-            ) {
-                Text(text = if (isEn) "Cancel" else "Batal", fontWeight = FontWeight.SemiBold)
-            }
-
-            Button(
-                onClick = { onApply(tempYear, tempMonth) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = primaryColor,
-                    contentColor = Color.White
-                )
-            ) {
-                Text(text = if (isEn) "Apply" else "Terapkan", fontWeight = FontWeight.Bold)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomDateRangePickerDialog(
+    initialStartMillis: Long,
+    initialEndMillis: Long,
+    isEn: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (startMillis: Long, endMillis: Long) -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val initialStartUtc = remember(initialStartMillis) {
+        SakuDateUtils.localMillisToUtcPickerMillis(initialStartMillis)
+    }
+    val initialEndUtc = remember(initialEndMillis) {
+        SakuDateUtils.localMillisToUtcPickerMillis(initialEndMillis)
+    }
+    val pickerState = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = initialStartUtc,
+        initialSelectedEndDateMillis = initialEndUtc
+    )
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        colors = DatePickerDefaults.colors(containerColor = sakuColors.surface),
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val sUtc = pickerState.selectedStartDateMillis ?: return@TextButton
+                    val eUtc = pickerState.selectedEndDateMillis ?: sUtc
+                    onConfirm(
+                        SakuDateUtils.localDayStartFromUtcPicker(minOf(sUtc, eUtc)),
+                        SakuDateUtils.localDayEndFromUtcPicker(maxOf(sUtc, eUtc))
+                    )
+                },
+                enabled = pickerState.selectedStartDateMillis != null
+            ) {
+                Text(
+                    text = if (isEn) "Apply" else "Terapkan",
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.primary
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = if (isEn) "Cancel" else "Batal",
+                    color = sakuColors.textSecondary
+                )
+            }
+        }
+    ) {
+        DateRangePicker(
+            state = pickerState,
+            colors = DatePickerDefaults.colors(containerColor = sakuColors.surface),
+            title = {
+                Text(
+                    text = if (isEn) "Select Date Range" else "Pilih Rentang Tanggal",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.title,
+                    modifier = Modifier.padding(start = 24.dp, top = 16.dp)
+                )
+            },
+            headline = {
+                val startText = pickerState.selectedStartDateMillis?.let {
+                    SakuDateUtils.formatShortDateWithYear(SakuDateUtils.localDayStartFromUtcPicker(it), isEn)
+                } ?: if (isEn) "Start date" else "Tanggal mulai"
+                val endText = pickerState.selectedEndDateMillis?.let {
+                    SakuDateUtils.formatShortDateWithYear(SakuDateUtils.localDayEndFromUtcPicker(it), isEn)
+                } ?: if (isEn) "End date" else "Tanggal akhir"
+                Text(
+                    text = "$startText – $endText",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.title,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)
+                )
+            },
+            showModeToggle = true,
+            modifier = Modifier.heightIn(max = 460.dp)
+        )
+    }
+}
+
+@Composable
+private fun ExportReportSheet(
+    periodLabel: String,
+    dateRangeSubLabel: String,
+    periodTxCount: Int,
+    filteredTxCount: Int,
+    hasActiveSubFilter: Boolean,
+    activeSubFilterSummary: String,
+    exportScopeFiltered: Boolean,
+    selectedFormat: ExportFormat,
+    isExporting: Boolean,
+    isEn: Boolean,
+    onSelectScopeFiltered: (Boolean) -> Unit,
+    onSelectFormat: (ExportFormat) -> Unit,
+    onShareExport: () -> Unit,
+    onSaveToDevice: () -> Unit,
+    onClose: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    val strings = LocalAppStrings.current
+    val reportsStrings = strings.reportsUi
+    val effectiveCount = if (exportScopeFiltered && hasActiveSubFilter) filteredTxCount else periodTxCount
+    val canExport = effectiveCount > 0 && !isExporting
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = reportsStrings.exportSheetTitle,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.title
+                )
+                Text(
+                    text = "$periodLabel ($dateRangeSubLabel)",
+                    fontSize = 12.sp,
+                    color = sakuColors.textSecondary,
+                    style = TextStyle(fontFeatureSettings = "tnum")
+                )
+            }
+
+            // Data Scope Selector
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = reportsStrings.exportScopeLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textSecondary
+                )
+                ExportOptionCard(
+                    title = reportsStrings.exportScopeAllInPeriod,
+                    subtitle = "$periodTxCount ${if (isEn) "transactions" else "transaksi"}",
+                    selected = !exportScopeFiltered || !hasActiveSubFilter,
+                    onClick = { onSelectScopeFiltered(false) }
+                )
+                if (hasActiveSubFilter) {
+                    ExportOptionCard(
+                        title = reportsStrings.exportScopeFiltered,
+                        subtitle = "$activeSubFilterSummary • $filteredTxCount ${if (isEn) "transactions" else "transaksi"}",
+                        selected = exportScopeFiltered,
+                        onClick = { onSelectScopeFiltered(true) }
+                    )
+                }
+            }
+
+            // File Format Selector (.XLSX vs .CSV)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = reportsStrings.exportFormatLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textSecondary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FormatChipCard(
+                        title = ".XLSX",
+                        badge = "Excel",
+                        selected = selectedFormat == ExportFormat.XLSX,
+                        onClick = { onSelectFormat(ExportFormat.XLSX) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FormatChipCard(
+                        title = ".CSV",
+                        badge = "UTF-8",
+                        selected = selectedFormat == ExportFormat.CSV,
+                        onClick = { onSelectFormat(ExportFormat.CSV) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = if (selectedFormat == ExportFormat.XLSX) {
+                        reportsStrings.exportFormatXlsxHint
+                    } else {
+                        reportsStrings.exportFormatCsvHint
+                    },
+                    fontSize = 11.sp,
+                    color = sakuColors.textSecondary
+                )
+            }
+
+            if (effectiveCount == 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SakuAmberBg)
+                        .border(1.dp, SakuAmber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = reportsStrings.exportEmptyWarning,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = SakuAmber
+                    )
+                }
+            }
+
+            // Action Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onSaveToDevice,
+                    enabled = canExport,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (canExport) sakuColors.primary else sakuColors.border)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.FileDownload,
+                        contentDescription = null,
+                        tint = if (canExport) sakuColors.primary else sakuColors.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    AutoFitSingleLineText(
+                        text = reportsStrings.exportSaveDeviceBtn,
+                        color = if (canExport) sakuColors.primary else sakuColors.textMuted,
+                        maxFontSize = 12.sp,
+                        minFontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                Button(
+                    onClick = onShareExport,
+                    enabled = canExport,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = sakuColors.primary,
+                        contentColor = Color.White,
+                        disabledContainerColor = sakuColors.trackBg,
+                        disabledContentColor = sakuColors.textMuted
+                    )
+                ) {
+                    if (isExporting) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(id = SakuIcons.Share),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    AutoFitSingleLineText(
+                        text = reportsStrings.exportShareBtn,
+                        color = if (canExport) Color.White else sakuColors.textMuted,
+                        maxFontSize = 12.sp,
+                        minFontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+            }
+
+            TextButton(
+                onClick = onClose,
+                enabled = !isExporting,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .heightIn(min = 44.dp)
+            ) {
+                Text(
+                    text = if (isEn) "Close" else "Tutup",
+                    color = sakuColors.textSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportOptionCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val sakuColors = LocalSakuColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) sakuColors.primary.copy(alpha = 0.1f) else sakuColors.trackBg)
+            .border(
+                1.dp,
+                if (selected) sakuColors.primary else sakuColors.border,
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = sakuColors.title
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = sakuColors.textSecondary,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
+        }
+        if (selected) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Outlined.CheckCircle,
+                contentDescription = null,
+                tint = sakuColors.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FormatChipCard(
+    title: String,
+    badge: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sakuColors = LocalSakuColors.current
+    Row(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) sakuColors.primary.copy(alpha = 0.12f) else sakuColors.trackBg)
+            .border(
+                1.dp,
+                if (selected) sakuColors.primary else sakuColors.border,
+                RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = title,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) sakuColors.primary else sakuColors.title
+            )
+            Text(
+                text = badge,
+                fontSize = 11.sp,
+                color = sakuColors.textSecondary
+            )
+        }
+        if (selected) {
+            Icon(
+                painter = painterResource(id = SakuIcons.Check),
+                contentDescription = null,
+                tint = sakuColors.primary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 

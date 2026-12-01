@@ -85,4 +85,47 @@ class SakuDateUtilsAndReportsTest {
         assertNull(SakuDateUtils.parseBirthDateIsoToUtcMillis("1998-02-30"))
         assertEquals("", SakuDateUtils.formatBirthDateForDisplay("invalid-date", isEn = false))
     }
+
+    @Test
+    fun periodNavigationHelpers_shiftMonthsWeeksAndCustomRangesAccurately() {
+        assertEquals(2025 to 12, SakuDateUtils.shiftMonth(2026, 1, -1))
+        assertEquals(2027 to 1, SakuDateUtils.shiftMonth(2026, 12, 1))
+
+        // Step backward from first week of Dec 2026 into Nov 2026 without duplicating edge week
+        val (prevY, prevM, prevW) = SakuDateUtils.shiftWeekAcrossMonths(2026, 12, 0, -1, isEn = false)
+        val decWeek0 = SakuDateUtils.weeksInMonth(2026, 12, isEn = false)[0]
+        val prevWeek = SakuDateUtils.weeksInMonth(prevY, prevM, isEn = false)[prevW]
+        assertTrue(prevWeek.endMillis < decWeek0.startMillis)
+
+        // Step forward back to Dec 2026 week 0
+        val (backY, backM, backW) = SakuDateUtils.shiftWeekAcrossMonths(prevY, prevM, prevW, 1, isEn = false)
+        val backWeek = SakuDateUtils.weeksInMonth(backY, backM, isEn = false)[backW]
+        assertEquals(decWeek0.startMillis, backWeek.startMillis)
+
+        // Custom range filter & chart bars
+        val nov05 = SakuDateUtils.parseDateTextToMillis("05 Nov 2026, 10:00")
+        val nov18 = SakuDateUtils.parseDateTextToMillis("18 Nov 2026, 14:30")
+        val nov29 = SakuDateUtils.parseDateTextToMillis("29 Nov 2026, 18:00")
+        val txs = listOf(
+            TransactionItem("1", "A", "", -100_000L, true, CategoryType.FOOD, "Pokok", "05 Nov 2026, 10:00", timestampMillis = nov05),
+            TransactionItem("2", "B", "", -250_000L, true, CategoryType.TRANSPORT, "Transport", "18 Nov 2026, 14:30", timestampMillis = nov18),
+            TransactionItem("3", "C", "", -400_000L, true, CategoryType.ENTERTAINMENT, "Hiburan", "29 Nov 2026, 18:00", timestampMillis = nov29)
+        )
+        val customStart = SakuDateUtils.parseDateTextToMillis("10 Nov 2026, 00:00")
+        val customEnd = SakuDateUtils.parseDateTextToMillis("20 Nov 2026, 23:59")
+        val customFiltered = filterTransactionsForPeriod(
+            allTransactions = txs,
+            periodTab = 3,
+            selectedYear = 2026,
+            selectedMonth = 11,
+            weekWindow = decWeek0,
+            customStartMillis = customStart,
+            customEndMillis = customEnd
+        )
+        assertEquals(1, customFiltered.size)
+        assertEquals("2", customFiltered.first().id)
+
+        val customBars = buildCustomChartBars(txs, customStart, customEnd, isEn = false)
+        assertEquals(250_000L, customBars.sumOf { it.third })
+    }
 }
