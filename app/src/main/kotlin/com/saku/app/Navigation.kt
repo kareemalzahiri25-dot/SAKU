@@ -17,7 +17,9 @@ import com.saku.app.ui.auth.RegisterScreen
 import com.saku.app.ui.main.MainScreen
 import com.saku.app.ui.pockets.CreatePocketScreen
 import com.saku.app.ui.pockets.PocketsAndAssetsScreen
+import com.saku.app.ui.profile.AssetIconsScreen
 import com.saku.app.ui.profile.BalanceSourcesScreen
+import com.saku.app.ui.profile.BudgetCategoriesScreen
 import com.saku.app.ui.profile.EditProfileScreen
 import com.saku.app.ui.profile.GeminiApiScreen
 import com.saku.app.ui.profile.ProfileScreen
@@ -45,8 +47,18 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                 entry<PocketsAndAssets> { key ->
                     PocketsAndAssetsScreen(
                         initialTab = key.initialTab,
-                        onNavigateToCreatePocket = { backStack.add(CreatePocket) },
-                        onNavigateToAddAsset = { backStack.add(AddAsset) },
+                        onNavigateToCreatePocket = {
+                            if (backStack.lastOrNull() is PocketsAndAssets) {
+                                backStack[backStack.lastIndex] = PocketsAndAssets(initialTab = 0)
+                            }
+                            backStack.add(CreatePocket)
+                        },
+                        onNavigateToAddAsset = {
+                            if (backStack.lastOrNull() is PocketsAndAssets) {
+                                backStack[backStack.lastIndex] = PocketsAndAssets(initialTab = 1)
+                            }
+                            backStack.add(AddAsset)
+                        },
                         onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
                         onNavigateToHome = {
                             backStack.clear()
@@ -66,7 +78,9 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                 // 3. Page Buat Kantong (Frame 1823)
                 entry<CreatePocket> {
                     CreatePocketScreen(
-                        onNavigateBack = { backStack.removeLastOrNull() }
+                        onNavigateBack = { backStack.removeLastOrNull() },
+                        onNavigateToAddAsset = { backStack.add(AddAsset) },
+                        onNavigateToBudgetCategories = { backStack.add(BudgetCategories) }
                     )
                 }
 
@@ -159,6 +173,8 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         onNavigateToEditProfile = { backStack.add(EditProfile) },
                         onNavigateToGeminiApi = { backStack.add(GeminiApiConfig) },
                         onNavigateToBalanceSources = { backStack.add(BalanceSources) },
+                        onNavigateToAssetIcons = { backStack.add(AssetIcons) },
+                        onNavigateToBudgetCategories = { backStack.add(BudgetCategories) },
                         onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
                         onLogout = {
                             backStack.clear()
@@ -215,6 +231,28 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                             if (backStack.lastOrNull() != Profile) {
                                 backStack.clear()
                                 backStack.add(Profile)
+                            }
+                        }
+                    )
+                }
+
+                // 9d. Page Koleksi Ikon & Logo Aset
+                entry<AssetIcons> {
+                    AssetIconsScreen(
+                        onNavigateBack = {
+                            if (backStack.lastOrNull() == AssetIcons) {
+                                backStack.removeLastOrNull()
+                            }
+                        }
+                    )
+                }
+
+                // 9e. Page Kategori Anggaran
+                entry<BudgetCategories> {
+                    BudgetCategoriesScreen(
+                        onNavigateBack = {
+                            if (backStack.lastOrNull() == BudgetCategories) {
+                                backStack.removeLastOrNull()
                             }
                         }
                     )

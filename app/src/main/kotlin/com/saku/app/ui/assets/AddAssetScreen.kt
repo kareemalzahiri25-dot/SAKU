@@ -1,13 +1,18 @@
 package com.saku.app.ui.assets
 
+import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,17 +27,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.TrendingUp
-import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,9 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,45 +56,77 @@ import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
 import com.saku.app.data.AssetClass
+import com.saku.app.data.DataRepository
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
+import com.saku.app.data.preference.AppPreferences
 import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.AssetAvatar
+import com.saku.app.ui.common.AssetIconPickerSection
 import com.saku.app.ui.common.SakuAdaptiveFormScaffold
 import com.saku.app.ui.common.adaptiveHorizontalPadding
 import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.formatRupiah
-import com.saku.app.ui.theme.SAKUTheme
-import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.LocalSakuColors
-import androidx.compose.ui.res.painterResource
+import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuIcons
+import com.saku.app.ui.transaction.RupiahDigitsVisualTransformation
+
+private val AssetTabularStyle = TextStyle(fontFeatureSettings = "tnum")
+private const val MAX_ASSET_DIGITS = 13
 
 @Composable
 fun AddAssetScreen(
     onNavigateBack: () -> Unit = {},
+    dataRepository: DataRepository = DefaultDataRepository.getInstance(),
+    appPreferences: AppPreferences? = null,
     modifier: Modifier = Modifier
 ) {
     val sakuColors = LocalSakuColors.current
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
+    val resolvedRepository = remember(dataRepository, context) {
+        if (dataRepository === DefaultDataRepository.getInstance()) {
+            DefaultDataRepository.getInstance(context)
+        } else {
+            dataRepository
+        }
+    }
+    val resolvedPreferences = appPreferences ?: remember(context, isPreview) {
+        if (isPreview) null else AppPreferences.getInstance(context)
+    }
+    val customIcons = if (resolvedPreferences != null) {
+        resolvedPreferences.customAssetIcons.collectAsState().value
+    } else {
+        emptyList()
+    }
+    val brandLogos = if (resolvedPreferences != null) {
+        resolvedPreferences.brandAssetLogos.collectAsState().value
+    } else {
+        AppPreferences.DEFAULT_BRAND_ASSET_LOGOS
+    }
 
-    var assetName by remember(isEn) { mutableStateOf(if (isEn) "Mandiri Payroll Bank Savings" else "Tabungan Bank Mandiri Payroll") }
-    var assetAmount by remember { mutableLongStateOf(5000000L) }
-    var assetAmountText by remember { mutableStateOf("5000000") }
-    var accountNumber by remember { mutableStateOf("137-00-xxxx-889 • PT Bank Mandiri") }
-    var selectedClass by remember { mutableStateOf(AssetClass.CASH) }
-    var selectedYieldIndex by remember { mutableStateOf(0) } // 0% (Kas)
-    var isLiquid by remember { mutableStateOf(true) }
-    var includeInBalance by remember { mutableStateOf(true) }
-    var hasManualIncludeInBalance by remember { mutableStateOf(false) }
+    var assetAmount by remember { mutableLongStateOf(0L) }
+    var assetAmountText by remember { mutableStateOf("") }
+    var assetName by remember { mutableStateOf("") }
+    var selectedIconKey by remember { mutableStateOf(SakuIcons.DEFAULT_ASSET_ICON_KEY) }
+    var selectedCustomIconPath by remember { mutableStateOf<String?>(null) }
 
-    val yieldChips = listOf(
-        if (isEn) "0% (Cash)" else "0% (Kas)",
-        if (isEn) "4-6% (Money Market)" else "4-6% (Pasar Uang)",
-        if (isEn) "8-12% (Equity)" else "8-12% (Saham)"
+    val amountTransformation = remember { RupiahDigitsVisualTransformation() }
+    val isFormComplete = assetAmount > 0L && assetName.trim().isNotEmpty()
+
+    val inputColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = sakuColors.surfaceVariant,
+        unfocusedContainerColor = sakuColors.surfaceVariant,
+        focusedBorderColor = sakuColors.title,
+        unfocusedBorderColor = sakuColors.border,
+        focusedTextColor = sakuColors.textDark,
+        unfocusedTextColor = sakuColors.textDark
     )
 
     SakuAdaptiveFormScaffold(
@@ -108,11 +139,12 @@ fun AddAssetScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .testTag("AddAssetList"),
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Top Header Row: Back + Title + Batal
+            // 1. Top Header Row: Back + Centered Title
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     Row(
@@ -129,7 +161,7 @@ fun AddAssetScreen(
                                 .clip(CircleShape)
                                 .background(sakuColors.surface)
                                 .border(1.dp, sakuColors.border, CircleShape)
-                                .clickable(onClick = onNavigateBack),
+                                .clickable(role = Role.Button, onClick = onNavigateBack),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -150,138 +182,138 @@ fun AddAssetScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 8.dp)
+                                .padding(horizontal = 12.dp)
                         )
 
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(onClick = onNavigateBack)
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.cancel,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = sakuColors.textSecondary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                        Spacer(modifier = Modifier.size(44.dp))
                     }
                 }
             }
 
-            // 2. Card Hero Saldo (Frame 1888)
+            // 2. Card 1: Nilai Saldo
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
                             .background(sakuColors.surface, RoundedCornerShape(20.dp))
                             .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                            .padding(18.dp)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = if (isEn) "Current Asset Balance / Valuation" else "Nilai Saldo / Valuasi Aset Saat Ini",
+                                text = if (isEn) "Balance Amount" else "Nilai Saldo",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Normal,
+                                fontWeight = FontWeight.SemiBold,
                                 color = sakuColors.textSecondary
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                AutoFitSingleLineText(
-                                    text = formatRupiah(assetAmount),
-                                    color = sakuColors.textDark,
-                                    maxFontSize = 28.sp,
-                                    minFontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                // Blinking cursor
+                            if (assetAmount > 0L) {
                                 Box(
                                     modifier = Modifier
-                                        .width(2.dp)
-                                        .height(26.dp)
-                                        .background(SakuEmerald, RoundedCornerShape(1.dp))
-                                )
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(sakuColors.pillBg)
+                                        .clickable(role = Role.Button) {
+                                            assetAmount = 0L
+                                            assetAmountText = ""
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = strings.reset,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sakuColors.pillText
+                                    )
+                                }
                             }
+                        }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                        AutoFitSingleLineText(
+                            text = formatRupiah(assetAmount),
+                            color = sakuColors.textDark,
+                            maxFontSize = 28.sp,
+                            minFontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                            OutlinedTextField(
-                                value = assetAmountText,
-                                onValueChange = { raw ->
-                                    val digits = raw.filter { it.isDigit() }.take(13)
-                                    assetAmountText = digits
-                                    assetAmount = digits.toLongOrNull() ?: 0L
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                prefix = { Text("Rp ") },
-                                textStyle = TextStyle(fontFeatureSettings = "tnum"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = sakuColors.surfaceVariant,
-                                    unfocusedContainerColor = sakuColors.surfaceVariant,
-                                    focusedBorderColor = sakuColors.title,
-                                    unfocusedBorderColor = sakuColors.border,
-                                    focusedTextColor = sakuColors.textDark,
-                                    unfocusedTextColor = sakuColors.textDark
+                        OutlinedTextField(
+                            value = assetAmountText,
+                            onValueChange = { raw ->
+                                val digits = raw.filter { it.isDigit() }.take(MAX_ASSET_DIGITS)
+                                assetAmountText = digits
+                                assetAmount = digits.toLongOrNull() ?: 0L
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("AssetAmountInput"),
+                            singleLine = true,
+                            visualTransformation = amountTransformation,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            prefix = {
+                                Text(
+                                    text = "Rp ",
+                                    fontWeight = FontWeight.Bold,
+                                    color = sakuColors.textSecondary
                                 )
+                            },
+                            placeholder = {
+                                Text(
+                                    text = if (isEn) "e.g. 2.500.000" else "Contoh: 2.500.000",
+                                    fontSize = 14.sp,
+                                    color = sakuColors.textMuted
+                                )
+                            },
+                            textStyle = AssetTabularStyle.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = inputColors
+                        )
+
+                        // Quick Add Nominal Chips
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val chips = listOf(
+                                Pair(if (isEn) "+100k" else "+100rb", 100_000L),
+                                Pair(if (isEn) "+500k" else "+500rb", 500_000L),
+                                Pair(if (isEn) "+1M" else "+1 Juta", 1_000_000L),
+                                Pair(if (isEn) "+5M" else "+5 Juta", 5_000_000L)
                             )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Quick Chips: -500rb, +500rb, +1 Juta, +5 Juta
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val chips = listOf(
-                                    Pair(if (isEn) "-500k" else "-500rb", -500000L),
-                                    Pair(if (isEn) "+500k" else "+500rb", 500000L),
-                                    Pair(if (isEn) "+1M" else "+1 Juta", 1000000L),
-                                    Pair(if (isEn) "+5M" else "+5 Juta", 5000000L)
-                                )
-                                chips.forEach { (label, value) ->
-                                    val isSelected = value == 5000000L
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 44.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (isSelected) sakuColors.pillBg else sakuColors.surfaceVariant)
-                                            .border(
-                                                width = if (isSelected) 1.dp else 0.dp,
-                                                color = if (isSelected) SakuEmerald else Color.Transparent,
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .clickable {
-                                                assetAmount = (assetAmount + value).coerceAtLeast(0L)
-                                                assetAmountText = assetAmount.toString()
-                                            }
-                                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isSelected) sakuColors.pillText else sakuColors.textDark,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                            chips.forEach { (label, delta) ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(sakuColors.surfaceVariant)
+                                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                                        .clickable(role = Role.Button) {
+                                            assetAmount = (assetAmount + delta).coerceAtMost(9_999_999_999_999L)
+                                            assetAmountText = assetAmount.toString()
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = sakuColors.textDark,
+                                        style = AssetTabularStyle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -289,333 +321,161 @@ fun AddAssetScreen(
                 }
             }
 
-            // 3. Card Form Details
+            // 3. Card 2: Ikon & Nama Aset
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .shadow(2.dp, RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
                             .background(sakuColors.surface, RoundedCornerShape(20.dp))
                             .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-                            .padding(18.dp)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        // A. Nama Portofolio Aset
-                        Column {
-                            Text(
-                                text = strings.assetNameLabel,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedTextField(
-                                value = assetName,
-                                onValueChange = { assetName = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = sakuColors.surfaceVariant,
-                                    unfocusedContainerColor = sakuColors.surfaceVariant,
-                                    focusedBorderColor = sakuColors.title,
-                                    unfocusedBorderColor = sakuColors.border,
-                                    focusedTextColor = sakuColors.textDark,
-                                    unfocusedTextColor = sakuColors.textDark
-                                ),
-                                singleLine = true
-                            )
-                        }
-
-                        // B. Kategori & Kelas Aset (2x2 Grid)
-                        Column {
-                            Text(
-                                text = strings.assetClassLabel,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val assetClasses = listOf(
-                                Triple(AssetClass.CASH, if (isEn) "Cash & Bank" else "Kas & Bank", Icons.Outlined.AccountBalance),
-                                Triple(AssetClass.EMERGENCY, if (isEn) "Liquid Emergency" else "Darurat Likuid", Icons.Outlined.Shield),
-                                Triple(AssetClass.INVESTMENT, if (isEn) "Investment / Stocks" else "Investasi / Saham", Icons.AutoMirrored.Outlined.TrendingUp),
-                                Triple(AssetClass.CASH_RESERVE, if (isEn) "Cash & Gold" else "Tunai & Emas", Icons.Outlined.Payments)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AssetAvatar(
+                                iconKey = selectedIconKey,
+                                customIconPath = selectedCustomIconPath,
+                                contentDescription = assetName.ifBlank {
+                                    if (isEn) "Asset icon preview" else "Pratinjau ikon aset"
+                                },
+                                size = 48.dp,
+                                cornerRadius = 12.dp
                             )
 
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    assetClasses.take(2).forEach { (ac, label, icon) ->
-                                        AssetClassCard(
-                                            label = label,
-                                            icon = icon,
-                                            isSelected = selectedClass == ac,
-                                            onClick = {
-                                                selectedClass = ac
-                                                if (!hasManualIncludeInBalance) {
-                                                    includeInBalance = (ac == AssetClass.CASH || ac == AssetClass.CASH_RESERVE)
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    assetClasses.drop(2).forEach { (ac, label, icon) ->
-                                        AssetClassCard(
-                                            label = label,
-                                            icon = icon,
-                                            isSelected = selectedClass == ac,
-                                            onClick = {
-                                                selectedClass = ac
-                                                if (!hasManualIncludeInBalance) {
-                                                    includeInBalance = (ac == AssetClass.CASH || ac == AssetClass.CASH_RESERVE)
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // C. Nomor Rekening / Institusi (Opsional)
-                        Column {
-                            Text(
-                                text = if (isEn) "Account Number / Institution (Optional)" else "Nomor Rekening / Institusi (Opsional)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedTextField(
-                                value = accountNumber,
-                                onValueChange = { accountNumber = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = sakuColors.surfaceVariant,
-                                    unfocusedContainerColor = sakuColors.surfaceVariant,
-                                    focusedBorderColor = sakuColors.title,
-                                    unfocusedBorderColor = sakuColors.border,
-                                    focusedTextColor = sakuColors.textDark,
-                                    unfocusedTextColor = sakuColors.textDark
-                                ),
-                                singleLine = true
-                            )
-                        }
-
-                        // D. Ekspektasi Imbal Hasil Tahunan (p.a)
-                        Column {
-                            Text(
-                                text = if (isEn) "Expected Annual Yield (p.a)" else "Ekspektasi Imbal Hasil Tahunan (p.a)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            @OptIn(ExperimentalLayoutApi::class)
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                yieldChips.forEachIndexed { index, label ->
-                                    val isSelected = selectedYieldIndex == index
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 44.dp)
-                                            .clip(RoundedCornerShape(15.dp))
-                                            .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
-                                            .border(
-                                                1.dp,
-                                                if (isSelected) sakuColors.title else sakuColors.border,
-                                                RoundedCornerShape(15.dp)
-                                            )
-                                            .clickable { selectedYieldIndex = index }
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) (if (sakuColors.isDark) Color(0xFF0F241C) else Color.White) else sakuColors.textSecondary,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = if (isEn) "Asset Name" else "Nama Aset",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = sakuColors.title
+                                )
+                                Text(
+                                    text = if (isEn) {
+                                        "Name your asset and choose its icon or logo."
+                                    } else {
+                                        "Beri nama aset dan pilih ikon atau logonya."
+                                    },
+                                    fontSize = 12.sp,
+                                    color = sakuColors.textSecondary,
+                                    lineHeight = 17.sp
+                                )
                             }
                         }
 
-                        // Divider
-                        Box(
+                        OutlinedTextField(
+                            value = assetName,
+                            onValueChange = { assetName = it },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(1.dp)
-                                .background(sakuColors.divider)
+                                .testTag("AssetNameInput"),
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = if (isEn) {
+                                        "e.g. BRI, BCA, GoPay"
+                                    } else {
+                                        "Contoh: BRI, BCA, GoPay"
+                                    },
+                                    fontSize = 13.sp,
+                                    color = sakuColors.textMuted
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = inputColors
                         )
 
-                        // E. Status Likuiditas Aset
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { isLiquid = !isLiquid },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isEn) "Asset Liquidity Status" else "Status Likuiditas Aset",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (isLiquid) {
-                                        if (isEn) "Funds can be withdrawn / used at any time" else "Dana dapat ditarik/digunakan sewaktu-waktu"
-                                    } else {
-                                        if (isEn) "Long-term / locked valuation asset" else "Aset jangka panjang / tidak langsung likuid"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = sakuColors.textSecondary,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = isLiquid,
-                                onCheckedChange = { isLiquid = it },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = SakuEmerald,
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = sakuColors.border
-                                )
-                            )
-                        }
-
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(sakuColors.divider)
+                        AssetIconPickerSection(
+                            selectedIconKey = selectedIconKey,
+                            selectedCustomIconPath = selectedCustomIconPath,
+                            customIcons = customIcons,
+                            brandLogos = brandLogos,
+                            isEn = isEn,
+                            onSelectBuiltinIcon = { iconKey ->
+                                selectedIconKey = iconKey
+                                selectedCustomIconPath = null
+                            },
+                            onSelectCustomIcon = { customIcon ->
+                                selectedCustomIconPath = customIcon.imagePath
+                            },
+                            showUploadButton = false
                         )
-
-                        // F. Sertakan di Total Saldo Beranda
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    hasManualIncludeInBalance = true
-                                    includeInBalance = !includeInBalance
-                                },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isEn) "Include in Home Total Balance" else "Sertakan di Total Saldo Beranda",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = sakuColors.textDark
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (includeInBalance) {
-                                        if (isEn) "Counted in Home balance & transaction source list" else "Ikut dihitung pada saldo utama & pilihan sumber transaksi"
-                                    } else {
-                                        if (isEn) "Tracked separately in Assets net worth only" else "Dicatat terpisah di total nilai aset (tidak masuk saldo harian)"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = sakuColors.textSecondary,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Switch(
-                                checked = includeInBalance,
-                                onCheckedChange = {
-                                    hasManualIncludeInBalance = true
-                                    includeInBalance = it
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = SakuEmerald,
-                                    uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = sakuColors.border
-                                )
-                            )
-                        }
-                    }
                     }
                 }
             }
 
-            // 4. CTA Buttons
+            // 4. Completion Hint & Conditional Primary CTA
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Primary Submit Button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = sakuColors.cardShadow)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(sakuColors.title)
-                            .clickable {
-                                DefaultDataRepository.getInstance(context).addAssetWithOptions(
-                                    name = assetName.trim().ifEmpty { if (isEn) "New Asset" else "Aset Baru" },
-                                    institution = accountNumber.trim().ifEmpty { "-" },
-                                    amount = assetAmount.coerceAtLeast(0L),
-                                    assetClass = selectedClass,
-                                    yieldText = yieldChips.getOrElse(selectedYieldIndex) { "+5.0%" },
-                                    isLiquid = isLiquid,
-                                    includeInBalance = includeInBalance
-                                )
-                                onNavigateBack()
-                            }
-                            .padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${strings.assetSaveBtn}  ✓",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (sakuColors.isDark) Color(0xFF0F241C) else Color.White
-                        )
-                    }
+                        if (!isFormComplete) {
+                            Text(
+                                text = if (isEn) {
+                                    "Fill in balance amount and asset name to save."
+                                } else {
+                                    "Lengkapi nilai saldo dan nama aset untuk menyimpan."
+                                },
+                                fontSize = 12.sp,
+                                color = sakuColors.textSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
-                    // Secondary Cancel Button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(sakuColors.surface)
-                            .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onNavigateBack)
-                            .padding(vertical = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isEn) "Back to Asset Portfolio" else "Kembali ke Portofolio Aset",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = sakuColors.textSecondary
-                        )
-                    }
+                        AnimatedVisibility(
+                            visible = isFormComplete,
+                            enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                            exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .shadow(4.dp, RoundedCornerShape(16.dp), spotColor = sakuColors.cardShadow)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(sakuColors.title)
+                                    .clickable(role = Role.Button) {
+                                        resolvedRepository.addAssetWithOptions(
+                                            name = assetName.trim(),
+                                            institution = "",
+                                            amount = assetAmount.coerceAtLeast(0L),
+                                            assetClass = AssetClass.CASH,
+                                            yieldText = "",
+                                            isLiquid = true,
+                                            includeInBalance = true,
+                                            iconKey = selectedIconKey,
+                                            customIconPath = selectedCustomIconPath
+                                        )
+                                        onNavigateBack()
+                                    }
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = strings.assetSaveBtn,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = sakuColors.chipActiveText
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(
+                                        painter = painterResource(id = SakuIcons.Check),
+                                        contentDescription = null,
+                                        tint = sakuColors.chipActiveText,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -627,51 +487,23 @@ fun AddAssetScreen(
     }
 }
 
-@Composable
-fun AssetClassCard(
-    label: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val sakuColors = LocalSakuColors.current
-    Row(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isSelected) sakuColors.pillBg else sakuColors.surfaceVariant)
-            .border(
-                1.dp,
-                if (isSelected) sakuColors.title else sakuColors.border,
-                RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (isSelected) sakuColors.title else sakuColors.textSecondary,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = if (isSelected) sakuColors.title else sakuColors.textSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Preview(name = "Tambah Aset Screen", showBackground = true, device = Devices.PIXEL_7)
+@Preview(name = "Tambah Aset Screen Light", showBackground = true, device = Devices.PIXEL_7)
 @Composable
 fun AddAssetScreenPreview() {
     SAKUTheme {
+        AddAssetScreen()
+    }
+}
+
+@Preview(
+    name = "Tambah Aset Screen Dark",
+    showBackground = true,
+    device = Devices.PIXEL_7,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+fun AddAssetScreenDarkPreview() {
+    SAKUTheme(darkTheme = true) {
         AddAssetScreen()
     }
 }

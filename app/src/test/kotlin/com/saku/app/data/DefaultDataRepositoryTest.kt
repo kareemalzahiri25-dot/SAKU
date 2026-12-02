@@ -2,7 +2,13 @@ package com.saku.app.data
 
 import androidx.compose.ui.graphics.Color
 import com.saku.app.R
+import com.saku.app.data.local.toEntity
+import com.saku.app.data.local.toModel
+import com.saku.app.data.preference.AppPreferences
+import com.saku.app.ui.pockets.computeMaxAllocatableByAsset
+import com.saku.app.ui.pockets.validatePocketFundingDraft
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -390,5 +396,421 @@ class DefaultDataRepositoryTest {
         val afterToggle = repo.dashboardData.value
         assertEquals(5, afterToggle.includedAssetCount)
         assertEquals(30_500_000L, afterToggle.totalBalance)
+    }
+
+    @Test
+    fun pocketFundedBySingleAndMultipleAssets_capsAtAvailableBalanceAndTracksFreeFunds() {
+        val repo = DefaultDataRepository()
+        repo.addAssetWithOptions(
+            name = "BCA Utama",
+            institution = "BCA",
+            amount = 2_000_000L,
+            assetClass = AssetClass.CASH,
+            includeInBalance = true
+        )
+        repo.addAssetWithOptions(
+            name = "GoPay",
+            institution = "GoPay",
+            amount = 1_000_000L,
+            assetClass = AssetClass.CASH,
+            includeInBalance = true
+        )
+        val bcaId = repo.assetsData.value.assets[0].id
+        val gopayId = repo.assetsData.value.assets[1].id
+
+        // Try allocating 2.5M from BCA (max 2M) + 500k from GoPay -> capped to 2M + 500k = 2.5M total
+        repo.addPocketWithOptions(
+            name = "Belanja Bulanan",
+            category = PocketCategory.POKOK,
+            limit = 0L,
+            categoryType = CategoryType.FOOD,
+            fundingSources = listOf(
+                PocketFundingSource(bcaId, 2_500_000L),
+                PocketFundingSource(gopayId, 500_000L)
+            )
+        )
+
+        val pocket = repo.pocketsData.value.pockets.first { it.name == "Belanja Bulanan" }
+        assertEquals(2_500_000L, pocket.limit)
+        assertEquals(2_000_000L, pocket.fundingSources.first { it.assetId == bcaId }.allocatedAmount)
+        assertEquals(500_000L, pocket.fundingSources.first { it.assetId == gopayId }.allocatedAmount)
+
+        // Asset real balances stay intact when pocket is created (bridge model), while free funds drop
+        assertEquals(2_000_000L, repo.assetsData.value.assets.first { it.id == bcaId }.amount)
+        assertEquals(0L, repo.availableBalanceForAsset(bcaId))
+        assertEquals(500_000L, repo.availableBalanceForAsset(gopayId))
+
+        // Second pocket cannot allocate from BCA (0 free) and GoPay max is 500k
+        repo.addPocketWithOptions(
+            name = "Transportasi",
+            category = PocketCategory.POKOK,
+            limit = 0L,
+            categoryType = CategoryType.TRANSPORT,
+            fundingSources = listOf(
+                PocketFundingSource(bcaId, 500_000L),
+                PocketFundingSource(gopayId, 800_000L)
+            )
+        )
+        val transport = repo.pocketsData.value.pockets.first { it.name == "Transportasi" }
+        assertEquals(500_000L, transport.limit)
+        assertEquals(1, transport.fundingSources.size)
+        assertEquals(gopayId, transport.fundingSources.first().assetId)
+        assertEquals(0L, repo.availableBalanceForAsset(gopayId))
+    }
+
+    @Test
+    fun pocketExpense_deductsPocketAndLinkedAssetsSequentially_andReversesCleanlyOnDelete() {
+        val repo = DefaultDataRepository()
+        repo.addAssetWithOptions(
+            name = "BCA Utama",
+            institution = "BCA",
+            amount = 5_000_000L,
+            assetClass = AssetClass.CASH,
+            includeInBalance = true
+        )
+        repo.addAssetWithOptions(
+            name = "GoPay",
+            institution = "GoPay",
+            amount = 1_000_000L,
+            assetClass = AssetClass.CASH,
+            includeInBalance = true
+        )
+        val bcaId = repo.assetsData.value.assets[0].id
+        val gopayId = repo.assetsData.value.assets[1].id
+
+        repo.addPocketWithOptions(
+            name = "Makan & Jajan",
+            category = PocketCategory.POKOK,
+            limit = 0L,
+            categoryType = CategoryType.FOOD,
+            fundingSources = listOf(
+                PocketFundingSource(bcaId, 1_500_000L),
+                PocketFundingSource(gopayId, 500_000L)
+            )
+        )
+        // Before spending: BCA free = 3.5M, GoPay free = 500k
+        assertEquals(3_500_000L, repo.availableBalanceForAsset(bcaId))
+        assertEquals(500_000L, repo.availableBalanceForAsset(gopayId))
+
+        // Expense 1: 1.7M through pocket (no assetId passed) -> 1.5M from BCA + 200k from GoPay
+        repo.recordTransaction(
+            title = "Belanja Dapur",
+            amount = 1_700_000L,
+            isExpense = true,
+            categoryType = CategoryType.FOOD,
+            pocketName = "Makan & Jajan",
+            isDirectAssetExpense = false
+        )
+        val afterExp1Pocket = repo.pocketsData.value.pockets.first { it.name == "Makan & Jajan" }
+        assertEquals(1_700_000L, afterExp1Pocket.spent)
+        assertEquals(300_000L, afterExp1Pocket.remaining)
+        assertEquals(3_500_000L, repo.assetsData.value.assets.first { it.id == bcaId }.amount)
+        assertEquals(800_000L, repo.assetsData.value.assets.first { it.id == gopayId }.amount)
+        // Unallocated free funds stay unchanged!
+        assertEquals(3_500_000L, repo.availableBalanceForAsset(bcaId))
+        assertEquals(500_000L, repo.availableBalanceForAsset(gopayId))
+
+        // Expense 2: 600k (Overbudget by 300k) -> takes remaining 300k from GoPay quota + 300k overbudget from BCA
+        repo.recordTransaction(
+            title = "Traktir Teman",
+            amount = 600_000L,
+            isExpense = true,
+            categoryType = CategoryType.FOOD,
+            pocketName = "Makan & Jajan",
+            isDirectAssetExpense = false
+        )
+        val overTx = repo.allTransactions.value.first { it.title == "Traktir Teman" }
+        val afterExp2Pocket = repo.pocketsData.value.pockets.first { it.name == "Makan & Jajan" }
+        assertEquals(2_300_000L, afterExp2Pocket.spent)
+        assertEquals(0L, afterExp2Pocket.remaining)
+        assertEquals("Overbudget", afterExp2Pocket.statusText)
+        assertEquals(3_200_000L, repo.assetsData.value.assets.first { it.id == bcaId }.amount)
+        assertEquals(500_000L, repo.assetsData.value.assets.first { it.id == gopayId }.amount)
+
+        // Delete Expense 2 -> restores exact deductions to both assets and pocket state
+        repo.deleteTransaction(overTx.id)
+        val afterDeletePocket = repo.pocketsData.value.pockets.first { it.name == "Makan & Jajan" }
+        assertEquals(1_700_000L, afterDeletePocket.spent)
+        assertEquals(300_000L, afterDeletePocket.remaining)
+        assertEquals(3_500_000L, repo.assetsData.value.assets.first { it.id == bcaId }.amount)
+        assertEquals(800_000L, repo.assetsData.value.assets.first { it.id == gopayId }.amount)
+    }
+
+    @Test
+    fun directAssetExpense_and_income_doNotMutatePocketBudgets() {
+        val repo = DefaultDataRepository()
+        repo.addAssetWithOptions(
+            name = "BCA Utama",
+            institution = "BCA",
+            amount = 4_000_000L,
+            assetClass = AssetClass.CASH,
+            includeInBalance = true
+        )
+        val bcaId = repo.assetsData.value.assets.first().id
+        repo.addPocketWithOptions(
+            name = "Transportasi",
+            category = PocketCategory.POKOK,
+            limit = 0L,
+            categoryType = CategoryType.TRANSPORT,
+            fundingSources = listOf(PocketFundingSource(bcaId, 1_000_000L))
+        )
+
+        // Direct asset expense bypasses pocket completely
+        repo.recordTransaction(
+            title = "Bayar Servis Mendadak",
+            amount = 500_000L,
+            isExpense = true,
+            categoryType = CategoryType.GENERAL,
+            pocketName = "",
+            assetId = bcaId,
+            isDirectAssetExpense = true
+        )
+        val pocketAfterDirect = repo.pocketsData.value.pockets.first { it.name == "Transportasi" }
+        assertEquals(0L, pocketAfterDirect.spent)
+        assertEquals(1_000_000L, pocketAfterDirect.remaining)
+        assertEquals(3_500_000L, repo.assetsData.value.assets.first { it.id == bcaId }.amount)
+        assertEquals(2_500_000L, repo.availableBalanceForAsset(bcaId))
+
+        // Income increases asset balance without changing pocket limit
+        repo.recordTransaction(
+            title = "Bonus Proyek",
+            amount = 1_500_000L,
+            isExpense = false,
+            categoryType = CategoryType.INCOME,
+            pocketName = "",
+            assetId = bcaId
+        )
+        val pocketAfterIncome = repo.pocketsData.value.pockets.first { it.name == "Transportasi" }
+        assertEquals(1_000_000L, pocketAfterIncome.limit)
+        assertEquals(5_000_000L, repo.assetsData.value.assets.first { it.id == bcaId }.amount)
+        assertEquals(4_000_000L, repo.availableBalanceForAsset(bcaId))
+    }
+
+    @Test
+    fun deleteAsset_removesFundingFromLinkedPockets_andEntityRoundtripPreservesFields() {
+        val repo = DefaultDataRepository()
+        repo.addAssetWithOptions(
+            name = "BCA",
+            institution = "BCA",
+            amount = 2_000_000L,
+            assetClass = AssetClass.CASH,
+            includeInBalance = true
+        )
+        repo.addAssetWithOptions(
+            name = "Tunai",
+            institution = "Dompet",
+            amount = 1_000_000L,
+            assetClass = AssetClass.CASH_RESERVE,
+            includeInBalance = true
+        )
+        val bcaId = repo.assetsData.value.assets[0].id
+        val tunaiId = repo.assetsData.value.assets[1].id
+
+        repo.addPocketWithOptions(
+            name = "Makan",
+            category = PocketCategory.POKOK,
+            limit = 0L,
+            fundingSources = listOf(
+                PocketFundingSource(bcaId, 1_500_000L),
+                PocketFundingSource(tunaiId, 500_000L)
+            )
+        )
+        repo.recordTransaction(
+            title = "Beli Bahan",
+            amount = 400_000L,
+            isExpense = true,
+            pocketName = "Makan",
+            isDirectAssetExpense = false
+        )
+
+        val pocketBefore = repo.pocketsData.value.pockets.first()
+        val txBefore = repo.allTransactions.value.first()
+        assertEquals(pocketBefore.fundingSources, pocketBefore.toEntity(0).toModel().fundingSources)
+        assertEquals(txBefore.assetDeductions, txBefore.toEntity().toModel().assetDeductions)
+        assertEquals(txBefore.isDirectAssetExpense, txBefore.toEntity().toModel().isDirectAssetExpense)
+
+        repo.deleteAsset(bcaId)
+        val pocketAfter = repo.pocketsData.value.pockets.first()
+        assertEquals(500_000L, pocketAfter.limit)
+        assertEquals(1, pocketAfter.fundingSources.size)
+        assertEquals(tunaiId, pocketAfter.fundingSources.first().assetId)
+    }
+
+    @Test
+    fun validatePocketFundingDraft_enforcesSingleAndCombinedAssetCaps() {
+        val assets = listOf(
+            AssetItem(
+                id = "a1",
+                name = "BCA",
+                institution = "BCA",
+                amount = 1_000_000L,
+                sharePercent = 50,
+                badgeText = "Kas",
+                badgeColor = Color.Blue,
+                badgeBg = Color.White,
+                accentColor = Color.Blue,
+                bgColor = Color.White,
+                assetClass = AssetClass.CASH,
+                allocatedToPockets = 200_000L,
+                availableForAllocation = 800_000L
+            ),
+            AssetItem(
+                id = "a2",
+                name = "GoPay",
+                institution = "GoPay",
+                amount = 500_000L,
+                sharePercent = 50,
+                badgeText = "Kas",
+                badgeColor = Color.Blue,
+                badgeBg = Color.White,
+                accentColor = Color.Blue,
+                bgColor = Color.White,
+                assetClass = AssetClass.CASH,
+                allocatedToPockets = 0L,
+                availableForAllocation = 500_000L
+            )
+        )
+        val maxMap = computeMaxAllocatableByAsset(
+            assets = assets,
+            existingSources = emptyList(),
+            availableBalanceForAsset = { id -> assets.first { it.id == id }.availableForAllocation }
+        )
+        // Over single asset cap (900k > 800k) -> invalid
+        val overSingle = validatePocketFundingDraft(
+            selectedAssetOrder = listOf("a1"),
+            allocationsByAssetId = mapOf("a1" to "900000"),
+            maxAllocatableByAssetId = maxMap
+        )
+        assertFalse(overSingle.isValid)
+        assertTrue("a1" in overSingle.overAllocatedAssetIds)
+
+        // Combined across two assets within each asset's cap (800k + 400k = 1.2M <= 1.3M combined) -> valid
+        val combinedValid = validatePocketFundingDraft(
+            selectedAssetOrder = listOf("a1", "a2"),
+            allocationsByAssetId = mapOf("a1" to "800000", "a2" to "400000"),
+            maxAllocatableByAssetId = maxMap
+        )
+        assertTrue(combinedValid.isValid)
+        assertEquals(1_200_000L, combinedValid.totalAllocated)
+        assertEquals(1_300_000L, combinedValid.totalMaxCombined)
+    }
+
+    @Test
+    fun assetIcons_persistRoundtripAndClearRemovedCustomLogoReferences() {
+        val repo = DefaultDataRepository()
+        repo.addAssetWithOptions(
+            name = "BRI",
+            institution = "",
+            amount = 3_000_000L,
+            assetClass = AssetClass.CASH,
+            iconKey = "wallet",
+            customIconPath = "/data/asset_icons/bri.png"
+        )
+        repo.addAssetWithOptions(
+            name = "SeaBank",
+            institution = "",
+            amount = 2_000_000L,
+            assetClass = AssetClass.CASH,
+            iconKey = "bank",
+            customIconPath = "/data/asset_icons/seabank.png"
+        )
+
+        val bri = repo.assetsData.value.assets.first { it.name == "BRI" }
+        assertEquals("wallet", bri.iconKey)
+        assertEquals("/data/asset_icons/bri.png", bri.customIconPath)
+
+        val entityRoundTrip = bri.toEntity(0).toModel()
+        assertEquals("wallet", entityRoundTrip.iconKey)
+        assertEquals("/data/asset_icons/bri.png", entityRoundTrip.customIconPath)
+
+        // Updating name without updateIcon=true keeps existing iconKey and customIconPath intact
+        repo.updateAssetWithOptions(
+            id = bri.id,
+            name = "BRI Utama",
+            institution = "",
+            amount = 3_500_000L,
+            assetClass = AssetClass.CASH,
+            yieldText = ""
+        )
+        val briRenamed = repo.assetsData.value.assets.first { it.id == bri.id }
+        assertEquals("wallet", briRenamed.iconKey)
+        assertEquals("/data/asset_icons/bri.png", briRenamed.customIconPath)
+
+        // Clearing removed SeaBank custom logo unlinks only SeaBank
+        repo.clearCustomIconReferences("/data/asset_icons/seabank.png")
+        val seaBankAfter = repo.assetsData.value.assets.first { it.name == "SeaBank" }
+        assertNull(seaBankAfter.customIconPath)
+        assertEquals("bank", seaBankAfter.iconKey)
+        assertEquals(
+            "/data/asset_icons/bri.png",
+            repo.assetsData.value.assets.first { it.id == bri.id }.customIconPath
+        )
+
+        // AppPreferences custom icon JSON encode/decode round-trip
+        val encoded = AppPreferences.encodeCustomAssetIcons(
+            listOf(
+                CustomAssetIcon(id = "i1", label = "BRI", imagePath = "/data/bri.png", createdAt = 123L),
+                CustomAssetIcon(id = "i2", label = "DANA", imagePath = "/data/dana.png", createdAt = 456L)
+            )
+        )
+        val decoded = AppPreferences.decodeCustomAssetIcons(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals("BRI", decoded[0].label)
+        assertEquals("/data/dana.png", decoded[1].imagePath)
+
+        // Bundled brand logos resolve cleanly for bri, dana, gopay while vector presets return null
+        assertNotNull(com.saku.app.ui.theme.SakuIcons.assetBrandLogoResOrNull("bri"))
+        assertNotNull(com.saku.app.ui.theme.SakuIcons.assetBrandLogoResOrNull("dana"))
+        assertNotNull(com.saku.app.ui.theme.SakuIcons.assetBrandLogoResOrNull("gopay"))
+        assertNull(com.saku.app.ui.theme.SakuIcons.assetBrandLogoResOrNull("bank"))
+
+        // Removing a bundled brand logo clears references on assets using that iconKey
+        repo.addAssetWithOptions(
+            name = "GoPay Harian",
+            institution = "",
+            amount = 1_000_000L,
+            assetClass = AssetClass.CASH,
+            iconKey = "gopay"
+        )
+        repo.clearBrandLogoReferences("gopay")
+        val gopayAfter = repo.assetsData.value.assets.first { it.name == "GoPay Harian" }
+        assertEquals("bank", gopayAfter.iconKey)
+
+        // BrandAssetLogo & BudgetCategoryItem JSON encode/decode round-trip
+        val encodedBrands = AppPreferences.encodeBrandAssetLogos(
+            listOf(
+                BrandAssetLogo(key = "bri", label = "Bank BRI"),
+                BrandAssetLogo(key = "gopay", label = "GoPay")
+            )
+        )
+        val decodedBrands = AppPreferences.decodeBrandAssetLogos(encodedBrands)
+        assertEquals(2, decodedBrands.size)
+        assertEquals("Bank BRI", decodedBrands[0].label)
+
+        val encodedCats = AppPreferences.encodeBudgetCategories(
+            listOf(
+                BudgetCategoryItem(id = "POKOK", name = "Kebutuhan Utama", baseCategory = PocketCategory.POKOK),
+                BudgetCategoryItem(id = "cat_1", name = "Pendidikan", baseCategory = PocketCategory.KEINGINAN)
+            )
+        )
+        val decodedCats = AppPreferences.decodeBudgetCategories(encodedCats)
+        assertEquals(2, decodedCats.size)
+        assertEquals("Kebutuhan Utama", decodedCats[0].name)
+        assertEquals("Pendidikan", decodedCats[1].name)
+
+        // Updating and clearing budget category references on pockets
+        repo.addPocketWithOptions(
+            name = "Uang Kuliah",
+            category = PocketCategory.KEINGINAN,
+            limit = 1_500_000L,
+            categoryId = "cat_1",
+            categoryLabel = "Pendidikan"
+        )
+        repo.updateBudgetCategoryReferences("cat_1", "Edukasi")
+        assertEquals("Edukasi", repo.pocketsData.value.pockets.first { it.name == "Uang Kuliah" }.categoryLabel)
+        repo.clearBudgetCategoryReferences("cat_1")
+        val clearedPocket = repo.pocketsData.value.pockets.first { it.name == "Uang Kuliah" }
+        assertEquals("", clearedPocket.categoryId)
+        assertEquals("", clearedPocket.categoryLabel)
     }
 }

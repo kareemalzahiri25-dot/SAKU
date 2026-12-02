@@ -1,6 +1,12 @@
 package com.saku.app.ui.pockets
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,9 +56,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -64,6 +72,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -74,23 +84,26 @@ import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.saku.app.data.AssetClass
 import com.saku.app.data.AssetItem
 import com.saku.app.data.AssetsOverviewData
+import com.saku.app.data.BrandAssetLogo
+import com.saku.app.data.BudgetCategoryItem
 import com.saku.app.data.CategoryType
+import com.saku.app.data.CustomAssetIcon
 import com.saku.app.data.DataRepository
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.PocketCategory
 import com.saku.app.data.PocketDetailItem
-import com.saku.app.data.PocketsOverviewData
+import com.saku.app.data.PocketFundingSource
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
-import com.saku.app.data.localization.localizeAssetBadge
-import com.saku.app.data.localization.localizeAssetClass
-import com.saku.app.data.localization.localizePocketCategory
 import com.saku.app.data.localization.localizePocketName
 import com.saku.app.data.localization.localizeStatus
+import com.saku.app.data.preference.AppLanguage
+import com.saku.app.data.preference.AppPreferences
 import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.AssetAvatar
+import com.saku.app.ui.common.AssetIconPickerSection
 import com.saku.app.ui.common.SakuAdaptiveMainScaffold
 import com.saku.app.ui.common.adaptiveGridColumns
 import com.saku.app.ui.common.adaptiveHorizontalPadding
@@ -100,13 +113,12 @@ import com.saku.app.ui.main.formatCompactRupiah
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuAmber
-import com.saku.app.ui.theme.SakuDarkGreen
-import com.saku.app.ui.theme.SakuDarkGreenBorder
 import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.SakuEmeraldLight
 import com.saku.app.ui.theme.SakuExpenseRed
 import com.saku.app.ui.theme.SakuIcons
 import com.saku.app.ui.theme.sakuColors
+import com.saku.app.ui.transaction.RupiahDigitsVisualTransformation
 import kotlinx.coroutines.launch
 
 private val TabularStyle = TextStyle(fontFeatureSettings = "tnum")
@@ -122,9 +134,11 @@ fun PocketsAndAssetsScreen(
     onNavigateToReports: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     dataRepository: DataRepository = DefaultDataRepository.getInstance(),
+    appPreferences: AppPreferences? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
     val resolvedRepository = remember(dataRepository, context) {
         if (dataRepository === DefaultDataRepository.getInstance()) {
             DefaultDataRepository.getInstance(context)
@@ -132,18 +146,44 @@ fun PocketsAndAssetsScreen(
             dataRepository
         }
     }
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab) }
-    var selectedCategory by remember { mutableStateOf(PocketCategory.ALL) }
-    var selectedAssetClass by remember { mutableStateOf<AssetClass?>(null) }
+    val resolvedPreferences = appPreferences ?: remember(context, isPreview) {
+        if (isPreview) null else AppPreferences.getInstance(context)
+    }
+    val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
+    val customIcons = if (resolvedPreferences != null) {
+        resolvedPreferences.customAssetIcons.collectAsState().value
+    } else {
+        emptyList()
+    }
+    val brandLogos = if (resolvedPreferences != null) {
+        resolvedPreferences.brandAssetLogos.collectAsState().value
+    } else {
+        AppPreferences.DEFAULT_BRAND_ASSET_LOGOS
+    }
+    val budgetCategories = if (resolvedPreferences != null) {
+        resolvedPreferences.budgetCategories.collectAsState().value
+    } else {
+        AppPreferences.defaultBudgetCategories(if (isEn) AppLanguage.ENGLISH else AppLanguage.INDONESIAN)
+    }
+    var selectedTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab) }
+    var selectedCategoryId by remember { mutableStateOf("ALL") }
+    val activeCategoryId = if (selectedCategoryId == "ALL" || budgetCategories.any { it.id == selectedCategoryId }) {
+        selectedCategoryId
+    } else {
+        "ALL"
+    }
     var editingPocket by remember { mutableStateOf<PocketDetailItem?>(null) }
     var editingAsset by remember { mutableStateOf<AssetItem?>(null) }
 
     val pocketsData by resolvedRepository.pocketsData.collectAsState()
     val assetsData by resolvedRepository.assetsData.collectAsState()
+    val assetNamesById = remember(assetsData) {
+        assetsData.assets.associate { it.id to it.name }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val strings = LocalAppStrings.current
     val fontScale = LocalDensity.current.fontScale
 
     SakuAdaptiveMainScaffold(
@@ -167,13 +207,6 @@ fun PocketsAndAssetsScreen(
         val pocketColumns = adaptiveGridColumns(
             availableWidth = gridAvailableWidth,
             minItemWidth = 152.dp,
-            spacing = 12.dp,
-            maxColumns = 4,
-            fontScale = fontScale
-        )
-        val assetClassColumns = adaptiveGridColumns(
-            availableWidth = gridAvailableWidth,
-            minItemWidth = 148.dp,
             spacing = 12.dp,
             maxColumns = 4,
             fontScale = fontScale
@@ -261,15 +294,8 @@ fun PocketsAndAssetsScreen(
             // 3. TAB CONTENT
             if (selectedTab == 0) {
                 // ==========================================
-                // TAB 0: KANTONG ANGGARAN (Gauge Hero & Adaptive Envelope Grid)
+                // TAB 0: KANTONG ANGGARAN (Category Filter & Adaptive Envelope Grid)
                 // ==========================================
-
-                // Budget Health Gauge Hero Card
-                item {
-                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                        TotalBudgetOverviewCard(data = pocketsData)
-                    }
-                }
 
                 // Category Filter Chips with counts (edge-to-edge scrollable)
                 item {
@@ -279,13 +305,9 @@ fun PocketsAndAssetsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            items(PocketCategory.values()) { cat ->
-                                val isSelected = selectedCategory == cat
-                                val count = if (cat == PocketCategory.ALL) {
-                                    pocketsData.pockets.size
-                                } else {
-                                    pocketsData.pockets.count { it.category == cat }
-                                }
+                            item(key = "cat_ALL") {
+                                val isSelected = activeCategoryId == "ALL"
+                                val count = pocketsData.pockets.size
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = 44.dp)
@@ -296,12 +318,41 @@ fun PocketsAndAssetsScreen(
                                             color = if (isSelected) sakuColors.title else sakuColors.border,
                                             shape = RoundedCornerShape(15.dp)
                                         )
-                                        .clickable { selectedCategory = cat }
+                                        .clickable { selectedCategoryId = "ALL" }
                                         .padding(horizontal = 14.dp, vertical = 8.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "${strings.localizePocketCategory(cat)} ($count)",
+                                        text = "${strings.catAll} ($count)",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (isSelected) sakuColors.chipActiveText else sakuColors.textSecondary,
+                                        style = TabularStyle,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            items(budgetCategories, key = { it.id }) { cat ->
+                                val isSelected = activeCategoryId == cat.id
+                                val count = pocketsData.pockets.count { it.categoryId == cat.id }
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(if (isSelected) sakuColors.title else sakuColors.surface)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isSelected) sakuColors.title else sakuColors.border,
+                                            shape = RoundedCornerShape(15.dp)
+                                        )
+                                        .clickable { selectedCategoryId = cat.id }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${cat.name} ($count)",
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = if (isSelected) sakuColors.chipActiveText else sakuColors.textSecondary,
@@ -316,10 +367,10 @@ fun PocketsAndAssetsScreen(
                 }
 
                 // Filtered Pockets Grid (Adaptive columns + trailing Create Pocket tile)
-                val filteredPockets = if (selectedCategory == PocketCategory.ALL) {
+                val filteredPockets = if (activeCategoryId == "ALL") {
                     pocketsData.pockets
                 } else {
-                    pocketsData.pockets.filter { it.category == selectedCategory }
+                    pocketsData.pockets.filter { it.categoryId == activeCategoryId }
                 }
 
                 if (filteredPockets.isEmpty()) {
@@ -332,7 +383,7 @@ fun PocketsAndAssetsScreen(
                                 primaryLabel = strings.btnCreatePocket,
                                 onPrimaryClick = onNavigateToCreatePocket,
                                 secondaryLabel = strings.resetFilterBtn,
-                                onSecondaryClick = { selectedCategory = PocketCategory.ALL }
+                                onSecondaryClick = { selectedCategoryId = "ALL" }
                             )
                         }
                     }
@@ -351,6 +402,7 @@ fun PocketsAndAssetsScreen(
                                     if (cell != null) {
                                         DetailedPocketCard(
                                             pocket = cell,
+                                            assetNamesById = assetNamesById,
                                             onClick = { editingPocket = cell },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -370,7 +422,7 @@ fun PocketsAndAssetsScreen(
                 }
             } else {
                 // ==========================================
-                // TAB 1: ASET SAYA (Wealth Portfolio & Bento)
+                // TAB 1: ASET SAYA (Total Nilai Bersih & Daftar Aset)
                 // ==========================================
 
                 // Dark Forest Net Worth Hero Card
@@ -380,107 +432,25 @@ fun PocketsAndAssetsScreen(
                     }
                 }
 
-                // Asset Class Allocation Header + Adaptive Bento Grid
+                // Asset List Section Header
                 item {
                     AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = strings.assetClassMixTitle,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = sakuColors.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-
-                                if (selectedAssetClass != null) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .heightIn(min = 44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(sakuColors.pillBg)
-                                            .clickable { selectedAssetClass = null }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = strings.allAssetClassesChip,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = sakuColors.pillText,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-
-                            AssetClassBentoGrid(
-                                data = assetsData,
-                                selectedClass = selectedAssetClass,
-                                onSelectClass = { assetClass ->
-                                    selectedAssetClass = if (selectedAssetClass == assetClass) null else assetClass
-                                },
-                                columns = assetClassColumns
-                            )
-                        }
-                    }
-                }
-
-                val filteredAssets = if (selectedAssetClass == null) {
-                    assetsData.assets
-                } else {
-                    assetsData.assets.filter { it.assetClass == selectedAssetClass }
-                }
-
-                // Portfolio Accounts Section Header
-                item {
-                    AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                        Row(
+                        Text(
+                            text = if (isEn) "Asset List" else "Daftar Aset",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val activeFilter = selectedAssetClass
-                            val sectionTitle = if (activeFilter != null) {
-                                "${strings.assetPortfolioListTitle} • ${strings.localizeAssetClass(activeFilter)}"
-                            } else {
-                                strings.assetPortfolioListTitle
-                            }
-                            Text(
-                                text = sectionTitle,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = sakuColors.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${strings.totalLabel}: ${filteredAssets.size} ${strings.assetAccountsSuffix}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = sakuColors.textSecondary,
-                                style = TabularStyle,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                                .padding(top = 4.dp)
+                        )
                     }
                 }
 
-                // Consolidated Portfolio Ledger Card or Empty State
-                if (filteredAssets.isEmpty()) {
+                // Consolidated Asset List Card or Empty State
+                if (assetsData.assets.isEmpty()) {
                     item {
                         AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                             EmptySectionStateCard(
@@ -488,21 +458,16 @@ fun PocketsAndAssetsScreen(
                                 title = strings.emptyAssetsTitle,
                                 description = strings.emptyAssetsDesc,
                                 primaryLabel = strings.btnAddAsset,
-                                onPrimaryClick = onNavigateToAddAsset,
-                                secondaryLabel = if (selectedAssetClass != null) strings.allAssetClassesChip else null,
-                                onSecondaryClick = if (selectedAssetClass != null) {
-                                    { selectedAssetClass = null }
-                                } else {
-                                    null
-                                }
+                                onPrimaryClick = onNavigateToAddAsset
                             )
                         }
                     }
                 } else {
                     item {
                         AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                            AssetHoldingsCard(
-                                assets = filteredAssets,
+                            AssetHoldingsGrid(
+                                assets = assetsData.assets,
+                                columns = pocketColumns,
                                 onAssetClick = { asset -> editingAsset = asset }
                             )
                         }
@@ -520,14 +485,22 @@ fun PocketsAndAssetsScreen(
     editingPocket?.let { targetPocket ->
         ManagePocketBottomSheet(
             pocket = targetPocket,
+            assets = assetsData.assets,
+            budgetCategories = budgetCategories,
+            availableBalanceForAsset = { assetId ->
+                resolvedRepository.availableBalanceForAsset(assetId, excludePocketId = targetPocket.id)
+            },
             onDismiss = { editingPocket = null },
-            onSave = { newName, newCategory, newLimit, newAlertEnabled ->
+            onSave = { newName, newCategory, newCategoryId, newCategoryLabel, newLimit, newAlertEnabled, newFundingSources ->
                 resolvedRepository.updatePocketWithOptions(
                     id = targetPocket.id,
                     name = newName,
                     category = newCategory,
                     limit = newLimit,
-                    alertEnabled = newAlertEnabled
+                    alertEnabled = newAlertEnabled,
+                    fundingSources = newFundingSources,
+                    categoryId = newCategoryId,
+                    categoryLabel = newCategoryLabel
                 )
                 editingPocket = null
                 scope.launch {
@@ -545,19 +518,30 @@ fun PocketsAndAssetsScreen(
     }
 
     editingAsset?.let { targetAsset ->
+        val linkedPocketNames = remember(pocketsData, targetAsset.id) {
+            pocketsData.pockets
+                .filter { pocket -> pocket.fundingSources.any { it.assetId == targetAsset.id } }
+                .map { it.name }
+        }
         ManageAssetBottomSheet(
             asset = targetAsset,
+            linkedPocketNames = linkedPocketNames,
+            customIcons = customIcons,
+            brandLogos = brandLogos,
             onDismiss = { editingAsset = null },
-            onSave = { newName, newInstitution, newAmount, newClass, newIsLiquid, newIncludeInBalance ->
+            onSave = { newName, newAmount, newIconKey, newCustomIconPath ->
                 resolvedRepository.updateAssetWithOptions(
                     id = targetAsset.id,
                     name = newName,
-                    institution = newInstitution,
+                    institution = targetAsset.institution,
                     amount = newAmount,
-                    assetClass = newClass,
+                    assetClass = targetAsset.assetClass,
                     yieldText = targetAsset.badgeText,
-                    isLiquid = newIsLiquid,
-                    includeInBalance = newIncludeInBalance
+                    isLiquid = targetAsset.isLiquid,
+                    includeInBalance = targetAsset.includeInBalance,
+                    iconKey = newIconKey,
+                    customIconPath = newCustomIconPath,
+                    updateIcon = true
                 )
                 editingAsset = null
                 scope.launch {
@@ -716,116 +700,11 @@ private fun pocketHealthStatus(spent: Long, limit: Long): PocketHealthFilter {
 }
 
 @Composable
-fun TotalBudgetOverviewCard(
-    data: PocketsOverviewData,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalAppStrings.current
-    val isDark = sakuColors.isDark
-    val isOver = data.percentUsed >= 100
-    val isWarn = !isOver && data.percentUsed >= 80
-    val gaugeColor = when {
-        isOver -> if (isDark) Color(0xFFF87171) else SakuExpenseRed
-        isWarn -> if (isDark) Color(0xFFFBBF24) else SakuAmber
-        else -> if (isDark) SakuEmeraldLight else SakuEmerald
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(elevation = 2.dp, shape = RoundedCornerShape(22.dp), spotColor = sakuColors.cardShadow)
-            .background(sakuColors.surface, RoundedCornerShape(22.dp))
-            .border(1.dp, sakuColors.border, RoundedCornerShape(22.dp))
-            .padding(20.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Circular Budget Gauge
-            Box(
-                modifier = Modifier.size(76.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val sweep = (data.percentUsed.coerceIn(0, 100) / 100f) * 360f
-                val trackColor = sakuColors.trackBg
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeWidth = 8.dp.toPx()
-                    val inset = strokeWidth / 2f
-                    val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                    val arcOffset = Offset(inset, inset)
-                    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    drawArc(
-                        color = trackColor,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = arcOffset,
-                        size = arcSize,
-                        style = stroke
-                    )
-                    if (sweep > 0f) {
-                        drawArc(
-                            color = gaugeColor,
-                            startAngle = -90f,
-                            sweepAngle = sweep,
-                            useCenter = false,
-                            topLeft = arcOffset,
-                            size = arcSize,
-                            style = stroke
-                        )
-                    }
-                }
-
-                Text(
-                    text = "${data.percentUsed}%",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = sakuColors.textDark,
-                    style = TabularStyle,
-                    maxLines = 1
-                )
-            }
-
-            // Remaining Quota & Total Budget Summary
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = strings.remainingQuotaThisMonth,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = sakuColors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                AutoFitSingleLineText(
-                    text = formatRupiah(data.remainingQuota),
-                    color = sakuColors.title,
-                    maxFontSize = 24.sp,
-                    minFontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                AutoFitSingleLineText(
-                    text = "${strings.usedBudget} ${formatRupiah(data.usedAmount)} / ${formatRupiah(data.totalBudget)}",
-                    color = sakuColors.textSecondary,
-                    maxFontSize = 11.5.sp,
-                    minFontSize = 9.5.sp,
-                    fontWeight = FontWeight.Normal,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun DetailedPocketCard(
     pocket: PocketDetailItem,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    assetNamesById: Map<String, String> = emptyMap()
 ) {
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
@@ -840,6 +719,16 @@ fun DetailedPocketCard(
         } else {
             SakuIcons.forPocketCategory(pocket.category)
         }
+    val fundingSourceSummary = remember(pocket.fundingSources, assetNamesById, isEn) {
+        val names = pocket.fundingSources.mapNotNull { src ->
+            assetNamesById[src.assetId]?.takeIf { it.isNotBlank() }
+        }
+        when {
+            names.isEmpty() -> null
+            names.size == 1 -> names.first()
+            else -> if (isEn) "${names.first()} +${names.size - 1}" else "${names.first()} +${names.size - 1}"
+        }
+    }
 
     val ratio = if (pocket.limit > 0L) pocket.spent.toFloat() / pocket.limit.toFloat() else 0f
     val percentUsed = (ratio * 100f).toInt().coerceAtLeast(0)
@@ -913,7 +802,7 @@ fun DetailedPocketCard(
                 }
             }
 
-            // Middle: Pocket Name + Remaining Hero + Compact Spent/Limit
+            // Middle: Pocket Name + Separated Remaining Label & Hero Amount + Compact Spent/Limit
             Column {
                 Text(
                     text = strings.localizePocketName(pocket.name),
@@ -923,16 +812,25 @@ fun DetailedPocketCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = strings.remainingLabelShort,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = sakuColors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
                 AutoFitSingleLineText(
-                    text = "${strings.remainingLabelShort} ${formatRupiah(pocket.remaining)}",
-                    color = if (isOverbudget) barColor else sakuColors.textDark,
-                    maxFontSize = 15.sp,
-                    minFontSize = 11.sp,
+                    text = formatRupiah(pocket.remaining),
+                    color = if (isOverbudget) barColor else sakuColors.title,
+                    maxFontSize = 18.sp,
+                    minFontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 AutoFitSingleLineText(
                     text = "${formatCompactRupiah(pocket.spent, isEn)} / ${formatCompactRupiah(pocket.limit, isEn)}",
                     color = sakuColors.textSecondary,
@@ -941,6 +839,17 @@ fun DetailedPocketCard(
                     fontWeight = FontWeight.Normal,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (!fundingSourceSummary.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (isEn) "From $fundingSourceSummary" else "Dari $fundingSourceSummary",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = sakuColors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             // Bottom Quota Bar
@@ -1039,25 +948,47 @@ private fun CreatePocketGridTile(
 @Composable
 private fun ManagePocketBottomSheet(
     pocket: PocketDetailItem,
+    assets: List<AssetItem>,
+    budgetCategories: List<BudgetCategoryItem>,
+    availableBalanceForAsset: (String) -> Long,
     onDismiss: () -> Unit,
-    onSave: (String, PocketCategory, Long, Boolean) -> Unit,
+    onSave: (String, PocketCategory, String, String, Long, Boolean, List<PocketFundingSource>) -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nameInput by remember(pocket.id) { mutableStateOf(pocket.name) }
-    var limitInput by remember(pocket.id) { mutableLongStateOf(pocket.limit) }
-    var limitText by remember(pocket.id) { mutableStateOf(pocket.limit.toString()) }
-    var selectedCategory by remember(pocket.id) { mutableStateOf(pocket.category) }
+    var selectedCategoryId by remember(pocket.id) { mutableStateOf(pocket.categoryId) }
     var alertEnabled by remember(pocket.id) { mutableStateOf(pocket.alertEnabled) }
     var confirmDelete by remember(pocket.id) { mutableStateOf(false) }
 
-    val quickDeltas = listOf(
-        Pair(if (strings == EnglishStrings) "-100k" else "-100rb", -100000L),
-        Pair(if (strings == EnglishStrings) "+100k" else "+100rb", 100000L),
-        Pair(if (strings == EnglishStrings) "+500k" else "+500rb", 500000L)
-    )
+    var selectedAssetOrder by remember(pocket.id) {
+        mutableStateOf(pocket.fundingSources.map { it.assetId })
+    }
+    var allocationsByAssetId by remember(pocket.id) {
+        mutableStateOf(pocket.fundingSources.associate { it.assetId to it.allocatedAmount.toString() })
+    }
+    val maxAllocatableByAssetId = remember(assets, pocket.id, pocket.fundingSources) {
+        computeMaxAllocatableByAsset(
+            assets = assets,
+            existingSources = pocket.fundingSources,
+            availableBalanceForAsset = availableBalanceForAsset
+        )
+    }
+    val fundingValidation = remember(selectedAssetOrder, allocationsByAssetId, maxAllocatableByAssetId) {
+        validatePocketFundingDraft(
+            selectedAssetOrder = selectedAssetOrder,
+            allocationsByAssetId = allocationsByAssetId,
+            maxAllocatableByAssetId = maxAllocatableByAssetId
+        )
+    }
+    var legacyLimitInput by remember(pocket.id) { mutableLongStateOf(pocket.limit) }
+    var legacyLimitText by remember(pocket.id) { mutableStateOf(pocket.limit.toString()) }
+
+    val useAssetAllocation = assets.isNotEmpty()
+    val effectiveLimit = if (useAssetAllocation) fundingValidation.totalAllocated else legacyLimitInput
+    val canSave = if (useAssetAllocation) fundingValidation.isValid else true
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1119,122 +1050,184 @@ private fun ManagePocketBottomSheet(
                 )
             }
 
-            // Limit Field + Quick Adjust Chips
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            // Limit Summary + Multi-Asset Funding Allocator (or fallback when no assets exist)
+            if (useAssetAllocation) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(sakuColors.surfaceVariant)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.pocketLimitLabel,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = sakuColors.textSecondary
+                        )
+                        Text(
+                            text = formatRupiah(effectiveLimit),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            style = TabularStyle
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isEn) "New Remaining Quota" else "Sisa Kuota Baru",
+                            fontSize = 11.5.sp,
+                            color = sakuColors.textSecondary
+                        )
+                        Text(
+                            text = formatRupiah((effectiveLimit - pocket.spent).coerceAtLeast(0L)),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (effectiveLimit < pocket.spent) SakuExpenseRed else sakuColors.textDark,
+                            style = TabularStyle
+                        )
+                    }
+                }
+
+                PocketFundingAllocatorSection(
+                    assets = assets,
+                    selectedAssetOrder = selectedAssetOrder,
+                    allocationsByAssetId = allocationsByAssetId,
+                    maxAllocatableByAssetId = maxAllocatableByAssetId,
+                    validation = fundingValidation,
+                    isEn = isEn,
+                    onToggleAsset = { assetId ->
+                        if (assetId in selectedAssetOrder) {
+                            selectedAssetOrder = selectedAssetOrder - assetId
+                        } else {
+                            selectedAssetOrder = selectedAssetOrder + assetId
+                            val existingDigits = allocationsByAssetId[assetId].orEmpty()
+                            if (existingDigits.isBlank() || existingDigits == "0") {
+                                val maxForAsset = maxAllocatableByAssetId[assetId] ?: 0L
+                                val suggested = minOf(500_000L, maxForAsset)
+                                allocationsByAssetId = allocationsByAssetId + (
+                                    assetId to (if (suggested > 0L) suggested.toString() else "")
+                                )
+                            }
+                        }
+                    },
+                    onAllocationChange = { assetId, digits ->
+                        allocationsByAssetId = allocationsByAssetId + (assetId to digits)
+                    }
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.pocketLimitLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = sakuColors.textDark
+                        )
+                        Text(
+                            text = formatRupiah(legacyLimitInput),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.title,
+                            style = TabularStyle
+                        )
+                    }
+                    OutlinedTextField(
+                        value = legacyLimitText,
+                        onValueChange = { raw ->
+                            val digitsOnly = raw.filter { it.isDigit() }
+                            legacyLimitText = digitsOnly
+                            legacyLimitInput = digitsOnly.toLongOrNull() ?: 0L
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp),
+                        textStyle = TabularStyle,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = sakuColors.surfaceVariant,
+                            unfocusedContainerColor = sakuColors.surfaceVariant,
+                            focusedBorderColor = sakuColors.title,
+                            unfocusedBorderColor = sakuColors.border,
+                            focusedTextColor = sakuColors.textDark,
+                            unfocusedTextColor = sakuColors.textDark
+                        )
+                    )
+                }
+            }
+
+            // Category Grid (2-column uniform layout synced with BudgetCategories)
+            if (budgetCategories.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = strings.pocketLimitLabel,
+                        text = strings.pocketCategoryLabel,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = sakuColors.textDark
                     )
-                    Text(
-                        text = formatRupiah(limitInput),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title,
-                        style = TabularStyle
-                    )
-                }
-                OutlinedTextField(
-                    value = limitText,
-                    onValueChange = { raw ->
-                        val digitsOnly = raw.filter { it.isDigit() }
-                        limitText = digitsOnly
-                        limitInput = digitsOnly.toLongOrNull() ?: 0L
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    textStyle = TabularStyle,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = sakuColors.surfaceVariant,
-                        unfocusedContainerColor = sakuColors.surfaceVariant,
-                        focusedBorderColor = sakuColors.title,
-                        unfocusedBorderColor = sakuColors.border,
-                        focusedTextColor = sakuColors.textDark,
-                        unfocusedTextColor = sakuColors.textDark
-                    )
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    quickDeltas.forEach { (label, delta) ->
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(sakuColors.surfaceVariant)
-                                .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    limitInput = (limitInput + delta).coerceAtLeast(0L)
-                                    limitText = limitInput.toString()
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        budgetCategories.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { cat ->
+                                    val isSelected = selectedCategoryId == cat.id
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
+                                            .border(
+                                                1.dp,
+                                                if (isSelected) sakuColors.title else sakuColors.border,
+                                                RoundedCornerShape(12.dp)
+                                            )
+                                            .clickable { selectedCategoryId = cat.id }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = cat.name,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) sakuColors.chipActiveText else sakuColors.textDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (isSelected) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Icon(
+                                                painter = painterResource(id = SakuIcons.Check),
+                                                contentDescription = null,
+                                                tint = sakuColors.chipActiveText,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                 }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = sakuColors.textDark,
-                                style = TabularStyle
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Category Chips
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.pocketCategoryLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textDark
-                )
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        PocketCategory.POKOK,
-                        PocketCategory.DARURAT,
-                        PocketCategory.TABUNGAN,
-                        PocketCategory.KEINGINAN
-                    ).forEach { cat ->
-                        val isSelected = selectedCategory == cat
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
-                                .border(
-                                    1.dp,
-                                    if (isSelected) sakuColors.title else sakuColors.border,
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable { selectedCategory = cat }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.localizePocketCategory(cat),
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) sakuColors.chipActiveText else sakuColors.textSecondary,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -1264,20 +1257,49 @@ private fun ManagePocketBottomSheet(
                 )
             }
 
+            if (useAssetAllocation && !canSave) {
+                Text(
+                    text = if (fundingValidation.overAllocatedAssetIds.isNotEmpty()) {
+                        if (isEn) {
+                            "Reduce allocations that exceed an asset's free balance."
+                        } else {
+                            "Kurangi nominal yang melebihi dana bebas aset."
+                        }
+                    } else {
+                        if (isEn) {
+                            "Select at least 1 asset with an allocation above Rp 0."
+                        } else {
+                            "Pilih minimal 1 aset dengan nominal alokasi lebih dari Rp 0."
+                        }
+                    },
+                    fontSize = 12.sp,
+                    color = if (fundingValidation.overAllocatedAssetIds.isNotEmpty()) {
+                        SakuExpenseRed
+                    } else {
+                        sakuColors.textSecondary
+                    }
+                )
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
 
             // Save Button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .alpha(if (canSave) 1f else 0.45f)
                     .clip(RoundedCornerShape(14.dp))
                     .background(sakuColors.title)
-                    .clickable {
+                    .clickable(enabled = canSave) {
+                        val chosenCategory = budgetCategories.firstOrNull { it.id == selectedCategoryId }
                         onSave(
                             nameInput.trim().ifEmpty { pocket.name },
-                            selectedCategory,
-                            limitInput.coerceAtLeast(0L),
-                            alertEnabled
+                            chosenCategory?.baseCategory ?: pocket.category,
+                            chosenCategory?.id ?: pocket.categoryId,
+                            chosenCategory?.name ?: pocket.categoryLabel,
+                            effectiveLimit.coerceAtLeast(0L),
+                            alertEnabled,
+                            if (useAssetAllocation) fundingValidation.sources else emptyList()
                         )
                     }
                     .padding(vertical = 14.dp),
@@ -1318,75 +1340,65 @@ private fun ManagePocketBottomSheet(
 // ==========================================
 // ASSET SUB-COMPONENTS (Wealth Portfolio & Bento)
 // ==========================================
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TotalNetWorthCard(
     data: AssetsOverviewData,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
-    val heroBg = if (sakuColors.isDark) Color(0xFF13382B) else SakuDarkGreen
-    val heroBorder = if (sakuColors.isDark) Color(0xFF276A52) else SakuDarkGreenBorder
+    val isEn = strings == EnglishStrings
+    val isDark = sakuColors.isDark
+    val totalAllocated = data.assets.sumOf { it.allocatedToPockets.coerceAtLeast(0L) }
+    val totalFree = data.assets.sumOf { it.availableForAllocation.coerceAtLeast(0L) }
+    val totalBase = totalAllocated + totalFree
 
-    val segments = listOf(
-        Pair(data.kasShare, Color(0xFF3B82F6)),
-        Pair(data.daruratShare, SakuEmerald),
-        Pair(data.investShare, Color(0xFFF59E0B)),
-        Pair(data.tunaiShare, Color(0xFF8B5CF6))
-    ).filter { it.first > 0 }
+    val allocatedPercent = if (totalBase > 0L) {
+        (((totalAllocated * 100L) + (totalBase / 2L)) / totalBase).toInt().coerceIn(0, 100)
+    } else {
+        0
+    }
+    val freePercent = if (totalBase > 0L) (100 - allocatedPercent).coerceIn(0, 100) else 0
+    val freeFraction = if (totalBase > 0L) (totalFree.toFloat() / totalBase.toFloat()).coerceIn(0f, 1f) else 0f
+    val allocatedFraction = if (totalBase > 0L) (1f - freeFraction).coerceIn(0f, 1f) else 0f
+
+    val freeColor = if (isDark) SakuEmeraldLight else SakuEmerald
+    val allocatedColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    val freeBadgeBg = if (isDark) SakuEmerald.copy(alpha = 0.20f) else Color(0xFFECFDF5)
+    val allocatedBadgeBg = if (isDark) Color(0xFF2563EB).copy(alpha = 0.22f) else Color(0xFFEFF6FF)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 6.dp, shape = RoundedCornerShape(24.dp), spotColor = Color(0x33114232))
-            .background(heroBg, RoundedCornerShape(24.dp))
-            .border(1.dp, heroBorder, RoundedCornerShape(24.dp))
+            .shadow(elevation = 2.dp, shape = RoundedCornerShape(22.dp), spotColor = sakuColors.cardShadow)
+            .background(sakuColors.surface, RoundedCornerShape(22.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(22.dp))
             .padding(20.dp)
     ) {
         Column {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(SakuEmeraldLight, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = strings.totalNetWorth.uppercase(),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFEAF3EF),
-                        letterSpacing = 0.6.sp
-                    )
-                }
-
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFF226B54), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${data.monthlyGrowth} ${strings.thisMonthShort}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = SakuEmeraldLight,
-                        style = TabularStyle,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                        .width(4.dp)
+                        .height(14.dp)
+                        .background(freeColor, RoundedCornerShape(2.dp))
+                )
+                Text(
+                    text = strings.totalNetWorth.uppercase(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.textSecondary,
+                    letterSpacing = 0.6.sp
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             AutoFitSingleLineText(
                 text = formatRupiah(data.totalNetWorth),
-                color = Color.White,
+                color = sakuColors.title,
                 maxFontSize = 28.sp,
                 minFontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -1394,118 +1406,207 @@ fun TotalNetWorthCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "${data.assets.size} ${strings.assetAccountsSuffix}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color(0xFFB7D6C8),
-                style = TabularStyle
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Multi-segment asset allocation bar with clean 2dp gaps
+            // Percentage labels directly above the bar: Left Free Funds (green), Right In Pockets (blue)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF1E523F)),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                segments.forEach { (share, color) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
-                            .weight(share.toFloat())
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(color)
+                            .size(8.dp)
+                            .background(freeColor, CircleShape)
+                    )
+                    Text(
+                        text = if (isEn) "$freePercent% Free Funds" else "$freePercent% Dana Bebas",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = freeColor,
+                        style = TabularStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isEn) "In Pockets $allocatedPercent%" else "Di Kantong $allocatedPercent%",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = allocatedColor,
+                        style = TabularStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(allocatedColor, CircleShape)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            // Horizontal allocation bar: full emerald when 100% free, splits with blue In Pockets on right
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(sakuColors.trackBg),
+                horizontalArrangement = if (freeFraction > 0.001f && allocatedFraction > 0.001f) {
+                    Arrangement.spacedBy(2.dp)
+                } else {
+                    Arrangement.Start
+                }
             ) {
-                AssetLegendItem(color = Color(0xFF60A5FA), label = strings.legendCash, percent = data.kasShare)
-                AssetLegendItem(color = SakuEmeraldLight, label = strings.legendEmergency, percent = data.daruratShare)
-                AssetLegendItem(color = Color(0xFFFBBF24), label = strings.legendInvest, percent = data.investShare)
-                AssetLegendItem(color = Color(0xFFA78BFA), label = strings.legendWallet, percent = data.tunaiShare)
+                if (freeFraction > 0.001f) {
+                    Box(
+                        modifier = Modifier
+                            .weight(freeFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(freeColor)
+                    )
+                }
+                if (allocatedFraction > 0.001f) {
+                    Box(
+                        modifier = Modifier
+                            .weight(allocatedFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(allocatedColor)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                NetWorthSummaryTile(
+                    label = if (isEn) "Free Funds" else "Dana Bebas",
+                    amount = totalFree,
+                    iconRes = SakuIcons.AssetWallet,
+                    accentColor = freeColor,
+                    badgeBg = freeBadgeBg,
+                    modifier = Modifier.weight(1f)
+                )
+                NetWorthSummaryTile(
+                    label = if (isEn) "In Pockets" else "Di Kantong",
+                    amount = totalAllocated,
+                    iconRes = SakuIcons.Pockets,
+                    accentColor = allocatedColor,
+                    badgeBg = allocatedBadgeBg,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AssetLegendItem(
-    color: Color,
+private fun NetWorthSummaryTile(
     label: String,
-    percent: Int
+    amount: Long,
+    iconRes: Int,
+    accentColor: Color,
+    badgeBg: Color,
+    modifier: Modifier = Modifier
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(color, CircleShape)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = "$label $percent%",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = Color(0xFFEAF3EF),
-            style = TabularStyle,
-            maxLines = 1,
-            softWrap = false
+    Column(
+        modifier = modifier
+            .background(sakuColors.surfaceVariant, RoundedCornerShape(14.dp))
+            .border(1.dp, sakuColors.border, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .background(badgeBg, RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = iconRes),
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = sakuColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        AutoFitSingleLineText(
+            text = formatRupiah(amount),
+            color = sakuColors.title,
+            maxFontSize = 15.sp,
+            minFontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }
 
 @Composable
-private fun AssetClassBentoGrid(
-    data: AssetsOverviewData,
-    selectedClass: AssetClass?,
-    onSelectClass: (AssetClass) -> Unit,
+private fun AssetHoldingsGrid(
+    assets: List<AssetItem>,
+    onAssetClick: (AssetItem) -> Unit,
     modifier: Modifier = Modifier,
     columns: Int = 2
 ) {
-    val entries = listOf(
-        Pair(AssetClass.CASH, data.kasShare),
-        Pair(AssetClass.EMERGENCY, data.daruratShare),
-        Pair(AssetClass.INVESTMENT, data.investShare),
-        Pair(AssetClass.CASH_RESERVE, data.tunaiShare)
-    )
-    val safeCols = columns.coerceIn(1, entries.size)
+    val safeCols = columns.coerceIn(1, 4)
+    val strings = LocalAppStrings.current
+    val isEn = strings == EnglishStrings
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        entries.chunked(safeCols).forEach { rowItems ->
+        assets.chunked(safeCols).forEach { rowAssets ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                rowItems.forEach { (assetClass, sharePercent) ->
-                    val classAssets = data.assets.filter { it.assetClass == assetClass }
-                    val subtotal = classAssets.sumOf { it.amount.coerceAtLeast(0L) }
-                    AssetClassBentoTile(
-                        assetClass = assetClass,
-                        subtotal = subtotal,
-                        accountCount = classAssets.size,
-                        sharePercent = sharePercent,
-                        isSelected = selectedClass == assetClass,
-                        onClick = { onSelectClass(assetClass) },
+                rowAssets.forEach { asset ->
+                    AssetBentoTile(
+                        asset = asset,
+                        isEn = isEn,
+                        onClick = { onAssetClick(asset) },
                         modifier = Modifier.weight(1f)
                     )
                 }
-                repeat(safeCols - rowItems.size) {
+                repeat(safeCols - rowAssets.size) {
                     Spacer(modifier = Modifier.weight(1f))
                 }
             }
@@ -1514,339 +1615,156 @@ private fun AssetClassBentoGrid(
 }
 
 @Composable
-private fun AssetClassBentoTile(
-    assetClass: AssetClass,
-    subtotal: Long,
-    accountCount: Int,
-    sharePercent: Int,
-    isSelected: Boolean,
+private fun AssetBentoTile(
+    asset: AssetItem,
+    isEn: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val strings = LocalAppStrings.current
     val isDark = sakuColors.isDark
-    val rawAccent = assetClassAccentColor(assetClass)
-    val accentColor = adaptiveAccentColor(rawAccent, isDark)
-    val iconBg = if (isDark) rawAccent.copy(alpha = 0.18f) else assetClassBgColor(assetClass)
-    val tileBg = when {
-        isSelected && isDark -> rawAccent.copy(alpha = 0.16f)
-        isSelected -> rawAccent.copy(alpha = 0.06f)
-        else -> sakuColors.surface
+    val freeFraction = if (asset.amount > 0L) {
+        (asset.availableForAllocation.toFloat() / asset.amount.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
     }
-    val tileBorder = if (isSelected) accentColor else sakuColors.border
+    val freeBarColor = when {
+        freeFraction <= 0f -> Color.Transparent
+        freeFraction < 0.25f -> if (isDark) Color(0xFFFBBF24) else SakuAmber
+        else -> if (isDark) SakuEmeraldLight else SakuEmerald
+    }
+    val freeTextColor = when {
+        asset.availableForAllocation <= 0L -> SakuExpenseRed
+        isDark -> SakuEmeraldLight
+        else -> SakuEmerald
+    }
 
     Box(
         modifier = modifier
             .shadow(elevation = 2.dp, shape = RoundedCornerShape(18.dp), spotColor = sakuColors.cardShadow)
             .clip(RoundedCornerShape(18.dp))
-            .background(tileBg)
-            .border(if (isSelected) 1.5.dp else 1.dp, tileBorder, RoundedCornerShape(18.dp))
+            .background(sakuColors.surface)
+            .border(1.dp, sakuColors.border, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(14.dp)
     ) {
-        Column {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .background(iconBg, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = SakuIcons.forAssetClass(assetClass)),
-                        contentDescription = strings.localizeAssetClass(assetClass),
-                        tint = accentColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .background(sakuColors.surfaceVariant, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                ) {
-                    MiniShareRing(
-                        percent = sharePercent,
-                        color = accentColor,
-                        trackColor = sakuColors.trackBg
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "$sharePercent%",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.textDark,
-                        style = TabularStyle,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                AssetAvatar(
+                    iconKey = asset.iconKey,
+                    customIconPath = asset.customIconPath,
+                    contentDescription = asset.name,
+                    size = 40.dp,
+                    cornerRadius = 11.dp
+                )
+                Icon(
+                    painter = painterResource(id = SakuIcons.ChevronRight),
+                    contentDescription = null,
+                    tint = sakuColors.textMuted,
+                    modifier = Modifier.size(16.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = strings.localizeAssetClass(assetClass),
-                fontSize = 12.sp,
+                text = asset.name,
+                fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = sakuColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = sakuColors.textDark,
+                minLines = 2,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 18.sp
             )
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            AutoFitSingleLineText(
-                text = formatRupiah(subtotal),
-                color = sakuColors.title,
-                maxFontSize = 15.sp,
-                minFontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = "$accountCount ${strings.assetAccountsSuffix}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Normal,
-                color = sakuColors.textMuted,
-                style = TabularStyle,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun MiniShareRing(
-    percent: Int,
-    color: Color,
-    trackColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val sweep = (percent.coerceIn(0, 100) / 100f) * 360f
-    Canvas(modifier = modifier.size(16.dp)) {
-        val strokeWidth = 2.5.dp.toPx()
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-        drawArc(
-            color = trackColor,
-            startAngle = 0f,
-            sweepAngle = 360f,
-            useCenter = false,
-            style = stroke
-        )
-        if (sweep > 0f) {
-            drawArc(
-                color = color,
-                startAngle = -90f,
-                sweepAngle = sweep,
-                useCenter = false,
-                style = stroke
-            )
-        }
-    }
-}
-
-@Composable
-private fun AssetHoldingsCard(
-    assets: List<AssetItem>,
-    onAssetClick: (AssetItem) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(elevation = 2.dp, shape = RoundedCornerShape(20.dp), spotColor = sakuColors.cardShadow)
-            .clip(RoundedCornerShape(20.dp))
-            .background(sakuColors.surface)
-            .border(1.dp, sakuColors.border, RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-    ) {
-        Column {
-            assets.forEachIndexed { index, asset ->
-                AssetLedgerRow(
-                    asset = asset,
-                    onClick = { onAssetClick(asset) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                AutoFitSingleLineText(
+                    text = formatRupiah(asset.amount),
+                    color = sakuColors.title,
+                    maxFontSize = 15.5.sp,
+                    minFontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                if (index < assets.lastIndex) {
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Free funds gauge: full green bar when 100% unallocated, decreases when allocated to pockets
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(sakuColors.trackBg)
+            ) {
+                if (freeFraction > 0f) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(sakuColors.divider)
+                            .fillMaxWidth(freeFraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(freeBarColor)
                     )
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun AssetLedgerRow(
-    asset: AssetItem,
-    onClick: () -> Unit
-) {
-    val strings = LocalAppStrings.current
-    val isEn = strings == EnglishStrings
-    val isDark = sakuColors.isDark
-    val iconTint = adaptiveAccentColor(asset.accentColor, isDark)
-    val iconBg = if (isDark) asset.accentColor.copy(alpha = 0.18f) else asset.bgColor
-    val badgeBg = if (isDark) asset.badgeColor.copy(alpha = 0.18f) else asset.badgeBg
-    val badgeTextColor = adaptiveAccentColor(asset.badgeColor, isDark)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-        ) {
-            // Left portfolio class indicator strip
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(38.dp)
-                    .background(iconTint, RoundedCornerShape(2.dp))
-            )
-
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .background(iconBg, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .heightIn(min = 32.dp),
+                contentAlignment = Alignment.TopStart
             ) {
-                Icon(
-                    painter = painterResource(id = SakuIcons.forAssetClass(asset.assetClass)),
-                    contentDescription = asset.name,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = asset.name,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textDark,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = asset.institution,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = sakuColors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .background(badgeBg, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = strings.localizeAssetBadge(asset.badgeText),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeTextColor,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-
-                    val balanceBadgeBg = if (asset.includeInBalance) {
-                        if (isDark) SakuEmerald.copy(alpha = 0.22f) else SakuEmerald.copy(alpha = 0.12f)
-                    } else {
-                        sakuColors.pillBg
-                    }
-                    val balanceBadgeText = if (asset.includeInBalance) {
-                        if (isDark) SakuEmeraldLight else SakuDarkGreen
-                    } else {
-                        sakuColors.textSecondary
-                    }
-                    Box(
-                        modifier = Modifier
-                            .background(balanceBadgeBg, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = if (asset.includeInBalance) {
-                                if (isEn) "In Balance" else "Masuk Saldo"
+                if (asset.allocatedToPockets <= 0L) {
+                    AutoFitSingleLineText(
+                        text = if (isEn) "100% Free Funds" else "100% Dana Bebas",
+                        color = if (asset.amount > 0L) freeTextColor else sakuColors.textSecondary,
+                        maxFontSize = 11.sp,
+                        minFontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        AutoFitSingleLineText(
+                            text = if (isEn) {
+                                "Pockets: ${formatCompactRupiah(asset.allocatedToPockets, true)}"
                             } else {
-                                if (isEn) "Separate" else "Terpisah"
+                                "Kantong: ${formatCompactRupiah(asset.allocatedToPockets, false)}"
                             },
-                            fontSize = 10.sp,
+                            color = sakuColors.textSecondary,
+                            maxFontSize = 11.sp,
+                            minFontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        AutoFitSingleLineText(
+                            text = if (isEn) {
+                                "Free: ${formatCompactRupiah(asset.availableForAllocation, true)}"
+                            } else {
+                                "Bebas: ${formatCompactRupiah(asset.availableForAllocation, false)}"
+                            },
+                            color = freeTextColor,
+                            maxFontSize = 11.sp,
+                            minFontSize = 9.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = balanceBadgeText,
-                            maxLines = 1,
-                            softWrap = false
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = formatRupiah(asset.amount),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = sakuColors.title,
-                style = TabularStyle,
-                maxLines = 1,
-                softWrap = false
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "${asset.sharePercent}% ${strings.assetShareSuffix}",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Normal,
-                color = sakuColors.textSecondary,
-                style = TabularStyle,
-                maxLines = 1,
-                softWrap = false
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .width(56.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(sakuColors.trackBg)
-            ) {
-                val fillFraction = (asset.sharePercent / 100f).coerceIn(0.06f, 1f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fillFraction)
-                        .fillMaxHeight()
-                        .background(iconTint, RoundedCornerShape(2.dp))
-                )
             }
         }
     }
@@ -1859,26 +1777,38 @@ private fun AssetLedgerRow(
 @Composable
 private fun ManageAssetBottomSheet(
     asset: AssetItem,
+    linkedPocketNames: List<String>,
+    customIcons: List<CustomAssetIcon>,
+    brandLogos: List<BrandAssetLogo>,
     onDismiss: () -> Unit,
-    onSave: (String, String, Long, AssetClass, Boolean, Boolean) -> Unit,
+    onSave: (String, Long, String, String?) -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nameInput by remember(asset.id) { mutableStateOf(asset.name) }
-    var institutionInput by remember(asset.id) { mutableStateOf(asset.institution) }
     var amountInput by remember(asset.id) { mutableLongStateOf(asset.amount) }
-    var amountText by remember(asset.id) { mutableStateOf(asset.amount.toString()) }
-    var selectedClass by remember(asset.id) { mutableStateOf(asset.assetClass) }
-    var isLiquidInput by remember(asset.id) { mutableStateOf(asset.isLiquid) }
-    var includeInBalanceInput by remember(asset.id) { mutableStateOf(asset.includeInBalance) }
+    var amountText by remember(asset.id) {
+        mutableStateOf(if (asset.amount > 0L) asset.amount.toString() else "")
+    }
+    var selectedIconKey by remember(asset.id) { mutableStateOf(asset.iconKey) }
+    var selectedCustomIconPath by remember(asset.id) { mutableStateOf(asset.customIconPath) }
     var confirmDelete by remember(asset.id) { mutableStateOf(false) }
 
+    val amountTransformation = remember { RupiahDigitsVisualTransformation() }
+    val trimmedName = nameInput.trim()
+    val hasChanges = trimmedName.isNotEmpty() && (
+        trimmedName != asset.name ||
+            amountInput != asset.amount ||
+            selectedIconKey != asset.iconKey ||
+            selectedCustomIconPath != asset.customIconPath
+        )
+
     val quickDeltas = listOf(
-        Pair(if (strings == EnglishStrings) "-500k" else "-500rb", -500000L),
-        Pair(if (strings == EnglishStrings) "+500k" else "+500rb", 500000L),
-        Pair(if (strings == EnglishStrings) "+1M" else "+1 Jt", 1000000L)
+        Pair(if (isEn) "-500k" else "-500rb", -500_000L),
+        Pair(if (isEn) "+500k" else "+500rb", 500_000L),
+        Pair(if (isEn) "+1M" else "+1 Jt", 1_000_000L)
     )
 
     ModalBottomSheet(
@@ -1894,30 +1824,47 @@ private fun ManageAssetBottomSheet(
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                AssetAvatar(
+                    iconKey = selectedIconKey,
+                    customIconPath = selectedCustomIconPath,
+                    contentDescription = nameInput.ifBlank { asset.name },
+                    size = 44.dp,
+                    cornerRadius = 12.dp
+                )
                 Text(
                     text = strings.manageAssetTitle,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = sakuColors.title
                 )
-                Text(
-                    text = "${asset.sharePercent}% ${strings.assetShareSuffix}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = sakuColors.textSecondary,
-                    style = TabularStyle
-                )
             }
 
+            AssetIconPickerSection(
+                selectedIconKey = selectedIconKey,
+                selectedCustomIconPath = selectedCustomIconPath,
+                customIcons = customIcons,
+                brandLogos = brandLogos,
+                isEn = isEn,
+                onSelectBuiltinIcon = { iconKey ->
+                    selectedIconKey = iconKey
+                    selectedCustomIconPath = null
+                },
+                onSelectCustomIcon = { customIcon ->
+                    selectedCustomIconPath = customIcon.imagePath
+                },
+                showUploadButton = false,
+                compact = true
+            )
+
             // Asset Name Field
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = strings.assetNameLabel,
                     fontSize = 13.sp,
@@ -1929,6 +1876,13 @@ private fun ManageAssetBottomSheet(
                     onValueChange = { nameInput = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = if (isEn) "e.g. BRI, BCA, GoPay" else "Contoh: BRI, BCA, GoPay",
+                            fontSize = 13.sp,
+                            color = sakuColors.textMuted
+                        )
+                    },
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = sakuColors.surfaceVariant,
@@ -1941,64 +1895,46 @@ private fun ManageAssetBottomSheet(
                 )
             }
 
-            // Institution Field
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Balance Amount Field (formatted Rp inside box) + Quick Adjust Chips
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = strings.assetInstitutionLabel,
+                    text = if (isEn) "Balance Amount" else "Nilai Saldo",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = sakuColors.textDark
                 )
                 OutlinedTextField(
-                    value = institutionInput,
-                    onValueChange = { institutionInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = sakuColors.surfaceVariant,
-                        unfocusedContainerColor = sakuColors.surfaceVariant,
-                        focusedBorderColor = sakuColors.title,
-                        unfocusedBorderColor = sakuColors.border,
-                        focusedTextColor = sakuColors.textDark,
-                        unfocusedTextColor = sakuColors.textDark
-                    )
-                )
-            }
-
-            // Valuation Field + Quick Adjust Chips
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.assetValuationLabel,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = sakuColors.textDark
-                    )
-                    Text(
-                        text = formatRupiah(amountInput),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = sakuColors.title,
-                        style = TabularStyle
-                    )
-                }
-                OutlinedTextField(
                     value = amountText,
                     onValueChange = { raw ->
-                        val digitsOnly = raw.filter { it.isDigit() }
+                        val digitsOnly = raw.filter { it.isDigit() }.take(13)
                         amountText = digitsOnly
                         amountInput = digitsOnly.toLongOrNull() ?: 0L
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ManageAssetAmountInput"),
                     singleLine = true,
+                    visualTransformation = amountTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    prefix = {
+                        Text(
+                            text = "Rp ",
+                            fontWeight = FontWeight.Bold,
+                            color = sakuColors.textSecondary
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            text = if (isEn) "e.g. 500.000" else "Contoh: 500.000",
+                            fontSize = 14.sp,
+                            color = sakuColors.textMuted
+                        )
+                    },
                     shape = RoundedCornerShape(12.dp),
-                    textStyle = TabularStyle,
+                    textStyle = TabularStyle.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = sakuColors.surfaceVariant,
                         unfocusedContainerColor = sakuColors.surfaceVariant,
@@ -2021,8 +1957,8 @@ private fun ManageAssetBottomSheet(
                                 .background(sakuColors.surfaceVariant)
                                 .border(1.dp, sakuColors.border, RoundedCornerShape(10.dp))
                                 .clickable {
-                                    amountInput = (amountInput + delta).coerceAtLeast(0L)
-                                    amountText = amountInput.toString()
+                                    amountInput = (amountInput + delta).coerceIn(0L, 9_999_999_999_999L)
+                                    amountText = if (amountInput > 0L) amountInput.toString() else ""
                                 }
                                 .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
@@ -2039,143 +1975,65 @@ private fun ManageAssetBottomSheet(
                 }
             }
 
-            // Asset Class Selector (2x2)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = strings.assetClassLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textDark
-                )
-                AssetClass.values().toList().chunked(2).forEach { rowClasses ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowClasses.forEach { cls ->
-                            val isSelected = selectedClass == cls
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) sakuColors.title else sakuColors.border,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { selectedClass = cls }
-                                    .padding(vertical = 8.dp, horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = strings.localizeAssetClass(cls),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) sakuColors.chipActiveText else sakuColors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isEn) "Liquid Asset (Ready to Use)" else "Aset Likuid (Siap Dipakai)",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = sakuColors.textDark,
-                    modifier = Modifier.weight(1f)
-                )
-                Switch(
-                    checked = isLiquidInput,
-                    onCheckedChange = { isLiquidInput = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = SakuEmerald,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = sakuColors.border
-                    )
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { includeInBalanceInput = !includeInBalanceInput },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            if (linkedPocketNames.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(sakuColors.surfaceVariant)
+                        .border(1.dp, sakuColors.border, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
                     Text(
-                        text = if (isEn) "Include in Home Total Balance" else "Sertakan di Total Saldo Beranda",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = sakuColors.textDark
-                    )
-                    Text(
-                        text = if (includeInBalanceInput) {
-                            if (isEn) "Counted in Home balance" else "Masuk hitungan Saldo Beranda"
+                        text = if (isEn) {
+                            "Linked to pockets: ${linkedPocketNames.joinToString(", ")}"
                         } else {
-                            if (isEn) "Tracked separately in Assets only" else "Terpisah (hanya di Total Aset)"
+                            "Digunakan di kantong: ${linkedPocketNames.joinToString(", ")}"
                         },
-                        fontSize = 11.sp,
-                        color = sakuColors.textSecondary
+                        fontSize = 12.sp,
+                        color = sakuColors.textSecondary,
+                        lineHeight = 17.sp
                     )
                 }
-                Switch(
-                    checked = includeInBalanceInput,
-                    onCheckedChange = { includeInBalanceInput = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = SakuEmerald,
-                        uncheckedThumbColor = Color.White,
-                        uncheckedTrackColor = sakuColors.border
-                    )
-                )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // Save Button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(sakuColors.title)
-                    .clickable {
-                        onSave(
-                            nameInput.trim().ifEmpty { asset.name },
-                            institutionInput.trim().ifEmpty { asset.institution },
-                            amountInput.coerceAtLeast(0L),
-                            selectedClass,
-                            isLiquidInput,
-                            includeInBalanceInput
-                        )
-                    }
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center
+            // Conditional Save Button: visible only when changes are made
+            AnimatedVisibility(
+                visible = hasChanges,
+                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
             ) {
-                Text(
-                    text = strings.saveChangesBtn,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = sakuColors.chipActiveText
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(sakuColors.title)
+                        .clickable {
+                            onSave(
+                                trimmedName.ifEmpty { asset.name },
+                                amountInput.coerceAtLeast(0L),
+                                selectedIconKey,
+                                selectedCustomIconPath
+                            )
+                        }
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = strings.saveChangesBtn,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = sakuColors.chipActiveText
+                    )
+                }
             }
 
             // Delete Button with 2-step confirmation
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(sakuColors.logoutBg)
                     .border(1.dp, sakuColors.logoutBorder, RoundedCornerShape(14.dp))
@@ -2194,20 +2052,6 @@ private fun ManageAssetBottomSheet(
             }
         }
     }
-}
-
-private fun assetClassAccentColor(assetClass: AssetClass): Color = when (assetClass) {
-    AssetClass.CASH -> Color(0xFF2563EB)
-    AssetClass.EMERGENCY -> SakuEmerald
-    AssetClass.INVESTMENT -> Color(0xFFD97706)
-    AssetClass.CASH_RESERVE -> Color(0xFF7C3AED)
-}
-
-private fun assetClassBgColor(assetClass: AssetClass): Color = when (assetClass) {
-    AssetClass.CASH -> Color(0xFFEFF6FF)
-    AssetClass.EMERGENCY -> Color(0xFFECFDF5)
-    AssetClass.INVESTMENT -> Color(0xFFFEF3C7)
-    AssetClass.CASH_RESERVE -> Color(0xFFF5F3FF)
 }
 
 private fun adaptiveAccentColor(color: Color, isDark: Boolean): Color {

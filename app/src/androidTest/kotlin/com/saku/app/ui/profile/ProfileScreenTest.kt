@@ -436,4 +436,158 @@ class ProfileScreenTest {
         composeTestRule.onNodeWithText("Simpan Perubahan").performScrollTo().performClick()
         composeTestRule.onNodeWithText("Alamat email wajib diisi").assertExists()
     }
+
+    @Test
+    fun profile_assetIconsRowNavigatesToAssetIconsPage() {
+        var navigatedToAssetIcons = false
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalAppStrings provides IndonesianStrings) {
+                SAKUTheme {
+                    ProfileScreen(
+                        dataRepository = DefaultDataRepository(),
+                        onNavigateToAssetIcons = { navigatedToAssetIcons = true }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("Ikon & Logo Aset").performScrollTo().performClick()
+        assertTrue(navigatedToAssetIcons)
+    }
+
+    @Test
+    fun assetIconsScreen_displaysSavedLogosAndClearsDeletedReferences() {
+        val prefs = AppPreferences.getInstance(composeTestRule.activity)
+        val iconDir = File(composeTestRule.activity.filesDir, "asset_icons").apply {
+            if (!exists()) mkdirs()
+        }
+        val logoFile = File(iconDir, "test_seabank_logo.png")
+        val bmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        FileOutputStream(logoFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        bmp.recycle()
+
+        val savedLogo = prefs.addCustomAssetIcon(imagePath = logoFile.absolutePath, label = "SeaBank")
+        try {
+            val repo = DefaultDataRepository()
+            repo.addAssetWithOptions(
+                name = "SeaBank",
+                institution = "",
+                amount = 5_000_000L,
+                assetClass = AssetClass.CASH,
+                customIconPath = savedLogo.imagePath
+            )
+
+            composeTestRule.setContent {
+                CompositionLocalProvider(LocalAppStrings provides IndonesianStrings) {
+                    SAKUTheme {
+                        AssetIconsScreen(
+                            dataRepository = repo,
+                            appPreferences = prefs
+                        )
+                    }
+                }
+            }
+
+            composeTestRule.onNodeWithText("Ikon & Logo Aset").assertExists()
+            composeTestRule.onNodeWithText("Upload logo bank atau e-wallet untuk ikon aset Anda.").assertExists()
+            composeTestRule.onNodeWithText("BRI").assertExists()
+            composeTestRule.onNodeWithText("DANA").assertExists()
+            composeTestRule.onNodeWithText("GoPay").assertExists()
+            composeTestRule.onNodeWithText("SeaBank").assertExists()
+            composeTestRule.onNodeWithText("Dipakai di 1 aset").assertDoesNotExist()
+            composeTestRule.onNodeWithText("Logo bawaan • Siap dipilih di Tambah & Edit Aset").assertDoesNotExist()
+
+            composeTestRule.onNodeWithContentDescription("Hapus logo SeaBank").performClick()
+            composeTestRule.onNodeWithText("Hapus Logo Aset?").assertExists()
+            composeTestRule.onNodeWithText("Hapus").performClick()
+
+            composeTestRule.onNodeWithText("SeaBank").assertDoesNotExist()
+            composeTestRule.onNodeWithText("BRI").assertExists()
+            assertNull(repo.assetsData.value.assets.first().customIconPath)
+
+            // Bundled brand logos (BRI, DANA, GoPay) can also be renamed and deleted
+            composeTestRule.onNodeWithContentDescription("Ubah nama logo BRI").performClick()
+            composeTestRule.onNodeWithText("Ubah Nama Logo").assertExists()
+            composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Bank BRI")
+            composeTestRule.onNodeWithText("Simpan Perubahan").performClick()
+            composeTestRule.onNodeWithText("Bank BRI").assertExists()
+
+            composeTestRule.onNodeWithContentDescription("Hapus logo DANA").performClick()
+            composeTestRule.onNodeWithText("Hapus").performClick()
+            composeTestRule.onNodeWithText("DANA").assertDoesNotExist()
+        } finally {
+            prefs.restoreDefaultBrandAssetLogos()
+            prefs.removeCustomAssetIcon(savedLogo.id)
+            if (logoFile.exists()) logoFile.delete()
+        }
+    }
+
+    @Test
+    fun profile_budgetCategoriesRowNavigatesAndSupportsCrud() {
+        val prefs = AppPreferences.getInstance(composeTestRule.activity).apply {
+            setAppLanguage(AppLanguage.INDONESIAN)
+            restoreDefaultBudgetCategories()
+        }
+        var navigatedToBudgetCategories = false
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalAppStrings provides IndonesianStrings) {
+                SAKUTheme {
+                    ProfileScreen(
+                        dataRepository = DefaultDataRepository(),
+                        onNavigateToBudgetCategories = { navigatedToBudgetCategories = true }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("DATA DEMO").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Muat Ulang Data Dummy").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Kosongkan Semua Data").assertDoesNotExist()
+
+        composeTestRule.onNodeWithText("Kategori Anggaran").performScrollTo().performClick()
+        assertTrue(navigatedToBudgetCategories)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalAppStrings provides IndonesianStrings) {
+                SAKUTheme {
+                    BudgetCategoriesScreen(
+                        dataRepository = DefaultDataRepository(),
+                        appPreferences = prefs
+                    )
+                }
+            }
+        }
+
+        try {
+            composeTestRule.onNodeWithText("Pokok").assertExists()
+            composeTestRule.onNodeWithText("Darurat").assertExists()
+            composeTestRule.onNodeWithText("Tabungan").assertExists()
+            composeTestRule.onNodeWithText("Keinginan").assertExists()
+            composeTestRule.onNodeWithText("Belum dipakai").assertDoesNotExist()
+            composeTestRule.onNodeWithText("+ Tambah Kategori").assertDoesNotExist()
+
+            // Add custom category
+            composeTestRule.onNodeWithText("Tambah Kategori").performClick()
+            composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Pendidikan")
+            composeTestRule.onNodeWithText("Tambah").performClick()
+            composeTestRule.onNodeWithText("Pendidikan").assertExists()
+
+            // Rename default category
+            composeTestRule.onNodeWithContentDescription("Ubah Pokok").performClick()
+            composeTestRule.onNode(hasSetTextAction()).performTextReplacement("Kebutuhan Utama")
+            composeTestRule.onNodeWithText("Simpan Perubahan").performClick()
+            composeTestRule.onNodeWithText("Kebutuhan Utama").assertExists()
+
+            // Delete default category
+            composeTestRule.onNodeWithContentDescription("Hapus Keinginan").performClick()
+            composeTestRule.onNodeWithText("Hapus").performClick()
+            composeTestRule.onNodeWithText("Keinginan").assertDoesNotExist()
+        } finally {
+            prefs.restoreDefaultBudgetCategories()
+        }
+    }
 }

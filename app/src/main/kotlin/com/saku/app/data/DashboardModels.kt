@@ -38,6 +38,25 @@ data class PocketItem(
         get() = if (limit > 0) (spent.toFloat() / limit.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+data class PocketFundingSource(
+    val assetId: String,
+    val allocatedAmount: Long,
+    val spentAmount: Long = 0L
+) {
+    val remainingAmount: Long
+        get() = (allocatedAmount - spentAmount).coerceAtLeast(0L)
+}
+
+data class AssetDeduction(
+    val assetId: String,
+    val amount: Long
+)
+
+enum class ExpenseSourceMode {
+    POCKET,
+    DIRECT_ASSET
+}
+
 data class TransactionItem(
     val id: String,
     val title: String,
@@ -51,7 +70,9 @@ data class TransactionItem(
     val notes: String = "",
     val timestampMillis: Long = com.saku.app.util.SakuDateUtils.parseDateTextToMillis(dateText),
     val assetId: String = "",
-    val receiptImagePath: String? = null
+    val receiptImagePath: String? = null,
+    val isDirectAssetExpense: Boolean = false,
+    val assetDeductions: List<AssetDeduction> = emptyList()
 )
 
 fun TransactionItem.toDetail(): com.saku.app.TransactionDetail {
@@ -73,7 +94,8 @@ fun TransactionItem.toDetail(): com.saku.app.TransactionDetail {
         notes = if (notes.isNotBlank()) notes else "Transaksi SAKU - $title",
         timestampMillis = timestampMillis,
         assetId = assetId,
-        receiptImagePath = receiptImagePath
+        receiptImagePath = receiptImagePath,
+        isDirectAssetExpense = isDirectAssetExpense
     )
 }
 
@@ -112,11 +134,25 @@ data class PocketDetailItem(
     val categoryType: CategoryType = CategoryType.GENERAL,
     @get:DrawableRes val iconRes: Int? = null,
     val alertEnabled: Boolean = true,
-    val resetCycle: String = "Setiap Tanggal 1 Awal Bulan"
+    val resetCycle: String = "Setiap Tanggal 1 Awal Bulan",
+    val fundingSources: List<PocketFundingSource> = emptyList(),
+    val categoryId: String = category.name,
+    val categoryLabel: String = ""
 ) {
     val progress: Float
         get() = if (limit > 0) (spent.toFloat() / limit.toFloat()).coerceIn(0f, 1f) else 0f
 }
+
+data class BudgetCategoryItem(
+    val id: String,
+    val name: String,
+    val baseCategory: PocketCategory = PocketCategory.POKOK
+)
+
+data class BrandAssetLogo(
+    val key: String,
+    val label: String
+)
 
 data class PocketsOverviewData(
     val totalBudget: Long = 0L,
@@ -133,6 +169,13 @@ enum class AssetClass(val label: String) {
     CASH_RESERVE("Tunai & Emas")
 }
 
+data class CustomAssetIcon(
+    val id: String,
+    val label: String,
+    val imagePath: String,
+    val createdAt: Long = 0L
+)
+
 data class AssetItem(
     val id: String,
     val name: String,
@@ -146,7 +189,11 @@ data class AssetItem(
     val bgColor: Color,
     val assetClass: AssetClass,
     val isLiquid: Boolean = assetClass != AssetClass.INVESTMENT,
-    val includeInBalance: Boolean = (assetClass == AssetClass.CASH || assetClass == AssetClass.CASH_RESERVE)
+    val includeInBalance: Boolean = (assetClass == AssetClass.CASH || assetClass == AssetClass.CASH_RESERVE),
+    val allocatedToPockets: Long = 0L,
+    val availableForAllocation: Long = amount,
+    val iconKey: String = "bank",
+    val customIconPath: String? = null
 )
 
 data class AssetsOverviewData(

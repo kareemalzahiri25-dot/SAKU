@@ -33,7 +33,8 @@ data class TransactionDetail(
     val notes: String = "",
     val timestampMillis: Long = 0L,
     val assetId: String = "",
-    val receiptImagePath: String? = null
+    val receiptImagePath: String? = null,
+    val isDirectAssetExpense: Boolean = false
 ) : NavKey
 
 @Serializable
@@ -47,6 +48,12 @@ data object GeminiApiConfig : NavKey
 
 @Serializable
 data object BalanceSources : NavKey
+
+@Serializable
+data object AssetIcons : NavKey
+
+@Serializable
+data object BudgetCategories : NavKey
 
 @Serializable
 data object Login : NavKey

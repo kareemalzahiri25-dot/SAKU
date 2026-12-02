@@ -309,7 +309,7 @@ val IndonesianStrings = AppStrings(
     // Main / Dashboard Screen
     greetingPrefix = "Halo,",
     greetingSubtitle = "Yuk, kelola keuanganmu hari ini.",
-    totalBalance = "Total Saldo Anda",
+    totalBalance = "Total Saldo",
     monthlyIncome = "Pemasukan",
     monthlyExpense = "Pengeluaran",
     actionScanReceipt = "Scan Struk",
@@ -591,7 +591,7 @@ val EnglishStrings = AppStrings(
     // Main / Dashboard Screen
     greetingPrefix = "Hello,",
     greetingSubtitle = "Let's manage your finances today.",
-    totalBalance = "Your Total Balance",
+    totalBalance = "Total Balance",
     monthlyIncome = "Income",
     monthlyExpense = "Expenses",
     actionScanReceipt = "Scan Receipt",

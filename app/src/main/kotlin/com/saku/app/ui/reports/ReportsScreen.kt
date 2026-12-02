@@ -888,7 +888,12 @@ fun ReportsScreen(
                                                         )
                                                         Spacer(modifier = Modifier.height(2.dp))
                                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                                            // Pocket Tag chip
+                                                            // Pocket / Source Tag chip
+                                                            val sourceTagText = when {
+                                                                tx.pocketName.isNotBlank() -> strings.localizePocketName(tx.pocketName)
+                                                                tx.isDirectAssetExpense -> if (isEn) "Direct Asset" else "Langsung Aset"
+                                                                else -> if (isEn) "Asset Account" else "Akun Aset"
+                                                            }
                                                             Box(
                                                                 modifier = Modifier
                                                                     .clip(RoundedCornerShape(4.dp))
@@ -896,7 +901,7 @@ fun ReportsScreen(
                                                                     .padding(horizontal = 5.dp, vertical = 1.dp)
                                                             ) {
                                                                 Text(
-                                                                    text = strings.localizePocketName(tx.pocketName),
+                                                                    text = sourceTagText,
                                                                     fontSize = 10.sp,
                                                                     fontWeight = FontWeight.Medium,
                                                                     color = sakuColors.textSecondary,

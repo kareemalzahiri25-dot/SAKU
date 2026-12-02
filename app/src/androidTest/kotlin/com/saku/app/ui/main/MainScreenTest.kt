@@ -72,7 +72,7 @@ class MainScreenTest {
     composeTestRule.setContent { DashboardContent(data = DashboardSummary()) }
 
     composeTestRule.onNodeWithText("Sahabat SAKU!").assertExists()
-    composeTestRule.onNodeWithText("Total Saldo Anda").assertExists()
+    composeTestRule.onNodeWithText("Total Saldo").assertExists()
     composeTestRule.onNodeWithText("Rp 0").assertExists()
     composeTestRule.onNodeWithText("0 Kantong").assertExists()
   }
@@ -83,7 +83,7 @@ class MainScreenTest {
 
     composeTestRule.onNodeWithText("Halo,").assertExists()
     composeTestRule.onNodeWithText("Budi! 👋").assertExists()
-    composeTestRule.onNodeWithText("Total Saldo Anda").assertExists()
+    composeTestRule.onNodeWithText("Total Saldo").assertExists()
     composeTestRule.onNodeWithText("+Rp 6.800.000").assertExists()
     composeTestRule.onNodeWithText("-Rp 3.250.000").assertExists()
     composeTestRule.onNodeWithText("Kantong Saya").assertExists()
@@ -113,7 +113,7 @@ class MainScreenTest {
         DashboardContent(data = sampleDashboard())
       }
     }
-    composeTestRule.onNodeWithText("Total Saldo Anda").assertExists()
+    composeTestRule.onNodeWithText("Total Saldo").assertExists()
     composeTestRule.onNodeWithText("Kantong Saya").assertExists()
   }
 
@@ -124,7 +124,7 @@ class MainScreenTest {
         DashboardContent(data = sampleDashboard())
       }
     }
-    composeTestRule.onNodeWithText("Total Saldo Anda").assertExists()
+    composeTestRule.onNodeWithText("Total Saldo").assertExists()
     composeTestRule.onNodeWithText("Riwayat Transaksi").assertExists()
     composeTestRule.onNodeWithText("Beranda").assertExists()
     composeTestRule.onNodeWithText("Profil").assertExists()

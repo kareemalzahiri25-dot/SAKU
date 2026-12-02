@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.saku.app.TransactionDetail
 import com.saku.app.data.CategoryType
 import com.saku.app.data.DefaultDataRepository
+import com.saku.app.data.ExpenseSourceMode
 import com.saku.app.data.PocketCategory
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
@@ -119,8 +120,18 @@ fun TransactionDetailScreen(
         activeDetail.category.contains("Hiburan", ignoreCase = true) -> CategoryType.ENTERTAINMENT
         else -> CategoryType.GENERAL
     }
-    val linkedAssetName = remember(assetsData, activeDetail.assetId) {
-        assetsData.assets.find { it.id == activeDetail.assetId }?.name
+    val isDirectAssetExpense = liveTx?.isDirectAssetExpense ?: activeDetail.isDirectAssetExpense
+    val linkedAssetName = remember(assetsData, activeDetail.assetId, liveTx) {
+        val assetMap = assetsData.assets.associateBy { it.id }
+        val deductions = liveTx?.assetDeductions.orEmpty()
+        if (deductions.size > 1) {
+            deductions.mapNotNull { d ->
+                assetMap[d.assetId]?.name?.let { "$it (${formatRupiah(d.amount)})" }
+            }.joinToString(", ").ifBlank { assetMap[activeDetail.assetId]?.name }
+        } else {
+            val singleId = deductions.firstOrNull()?.assetId ?: activeDetail.assetId
+            assetMap[singleId]?.name
+        }
     }
     val receiptBitmap = ImageUtils.rememberFileBitmap(activeDetail.receiptImagePath)
 
@@ -327,12 +338,28 @@ fun TransactionDetailScreen(
                             )
                             DetailDivider()
                             DetailRow(strings.detailCategory, strings.localizeCategory(activeCategoryType))
-                            DetailDivider()
-                            DetailRow(strings.detailSourcePocket, strings.localizePocketName(activeDetail.pocket))
+                            if (activeDetail.amount < 0) {
+                                DetailDivider()
+                                if (isDirectAssetExpense || activeDetail.pocket.isBlank()) {
+                                    DetailRow(
+                                        if (isEn) "Expense Source" else "Sumber Pengeluaran",
+                                        if (isEn) "Direct from Asset" else "Langsung dari Aset"
+                                    )
+                                } else {
+                                    DetailRow(strings.detailSourcePocket, strings.localizePocketName(activeDetail.pocket))
+                                }
+                            } else if (activeDetail.pocket.isNotBlank()) {
+                                DetailDivider()
+                                DetailRow(strings.detailSourcePocket, strings.localizePocketName(activeDetail.pocket))
+                            }
                             if (!linkedAssetName.isNullOrBlank()) {
                                 DetailDivider()
                                 DetailRow(
-                                    if (isEn) "Linked Asset" else "Akun Aset",
+                                    if (activeDetail.amount < 0) {
+                                        if (isEn) "Deducted Asset" else "Aset Terpotong"
+                                    } else {
+                                        if (isEn) "Target Asset" else "Akun Aset Tujuan"
+                                    },
                                     linkedAssetName
                                 )
                             }
@@ -525,25 +552,18 @@ fun TransactionDetailScreen(
     }
 
     if (showEditSheet && liveTx != null) {
-        val pocketOptions = remember(pocketsData, liveTx.isExpense) {
-            if (liveTx.isExpense) {
-                pocketsData.pockets.map { it.name }.distinct()
-            } else {
-                val savings = pocketsData.pockets
-                    .filter { it.category == PocketCategory.TABUNGAN || it.category == PocketCategory.DARURAT }
-                    .map { it.name }
-                (listOf("Kas Likuid") + savings).distinct()
-            }
+        val pocketOptions = remember(pocketsData) {
+            pocketsData.pockets.map { it.name }.distinct()
         }
-        val assetOptions = remember(assetsData) { assetsData.assets }
 
         EditTransactionBottomSheet(
             tx = liveTx,
             pocketOptions = pocketOptions,
-            assetOptions = assetOptions,
+            pocketDetails = pocketsData.pockets,
+            assetOptions = assetsData.assets,
             isEn = isEn,
             onDismiss = { showEditSheet = false },
-            onSave = { newTitle, newAmount, newCategory, newPocket, newDate, newNotes, newAssetId ->
+            onSave = { newTitle, newAmount, newCategory, newPocket, newDate, newNotes, newAssetId, newDirectAsset ->
                 val newMillis = SakuDateUtils.parseDateTextToMillis(newDate, liveTx.timestampMillis)
                 repository.updateTransaction(
                     id = liveTx.id,
@@ -555,7 +575,8 @@ fun TransactionDetailScreen(
                     dateText = newDate.ifBlank { SakuDateUtils.formatTimestamp(newMillis, isEn) },
                     notes = newNotes,
                     timestampMillis = newMillis,
-                    assetId = newAssetId
+                    assetId = newAssetId,
+                    isDirectAssetExpense = newDirectAsset
                 )
                 showEditSheet = false
                 scope.launch {
@@ -573,10 +594,11 @@ fun TransactionDetailScreen(
 private fun EditTransactionBottomSheet(
     tx: com.saku.app.data.TransactionItem,
     pocketOptions: List<String>,
+    pocketDetails: List<com.saku.app.data.PocketDetailItem>,
     assetOptions: List<com.saku.app.data.AssetItem>,
     isEn: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, Long, CategoryType, String, String, String, String) -> Unit
+    onSave: (String, Long, CategoryType, String, String, String, String, Boolean) -> Unit
 ) {
     val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -584,10 +606,23 @@ private fun EditTransactionBottomSheet(
     var amountInput by remember(tx.id) { mutableLongStateOf(abs(tx.amount)) }
     var amountText by remember(tx.id) { mutableStateOf(abs(tx.amount).toString()) }
     var categoryInput by remember(tx.id) { mutableStateOf(tx.categoryType) }
-    var pocketInput by remember(tx.id) { mutableStateOf(tx.pocketName) }
+    var sourceModeInput by remember(tx.id) {
+        mutableStateOf(
+            if (tx.isExpense && (tx.isDirectAssetExpense || tx.pocketName.isBlank())) {
+                ExpenseSourceMode.DIRECT_ASSET
+            } else {
+                ExpenseSourceMode.POCKET
+            }
+        )
+    }
+    var pocketInput by remember(tx.id) {
+        mutableStateOf(tx.pocketName.ifBlank { pocketOptions.firstOrNull().orEmpty() })
+    }
     var dateInput by remember(tx.id) { mutableStateOf(tx.dateText) }
     var notesInput by remember(tx.id) { mutableStateOf(tx.notes) }
-    var assetInput by remember(tx.id) { mutableStateOf(tx.assetId) }
+    var assetInput by remember(tx.id) {
+        mutableStateOf(tx.assetId.ifBlank { assetOptions.firstOrNull()?.id.orEmpty() })
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = sakuColors.surfaceVariant,
@@ -686,73 +721,19 @@ private fun EditTransactionBottomSheet(
                 }
             }
 
-            if (pocketOptions.isNotEmpty()) {
-                Text(
-                    text = strings.detailSourcePocket,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textSecondary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    pocketOptions.forEach { pkt ->
-                        val isSelected = pocketInput.equals(pkt, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) sakuColors.title else sakuColors.surfaceVariant)
-                                .border(1.dp, if (isSelected) sakuColors.title else sakuColors.border, RoundedCornerShape(10.dp))
-                                .clickable { pocketInput = pkt }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.localizePocketName(pkt),
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) sakuColors.chipActiveText else sakuColors.textDark
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (assetOptions.isNotEmpty()) {
-                Text(
-                    text = if (isEn) "Linked Asset" else "Akun Aset",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = sakuColors.textSecondary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    assetOptions.forEach { asset ->
-                        val isSelected = assetInput == asset.id
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) sakuColors.pillBg else sakuColors.surfaceVariant)
-                                .border(1.dp, if (isSelected) sakuColors.title else sakuColors.border, RoundedCornerShape(10.dp))
-                                .clickable { assetInput = asset.id }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = asset.name,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) sakuColors.pillText else sakuColors.textDark
-                            )
-                        }
-                    }
-                }
-            }
+            TransactionSourceSelectorSection(
+                isEn = isEn,
+                isExpense = tx.isExpense,
+                expenseSourceMode = sourceModeInput,
+                onExpenseSourceModeChange = { sourceModeInput = it },
+                availablePocketNames = pocketOptions,
+                pocketDetails = pocketDetails,
+                selectedPocket = pocketInput,
+                onSelectPocket = { pocketInput = it },
+                availableAssets = assetOptions,
+                selectedAssetId = assetInput,
+                onSelectAsset = { assetInput = it }
+            )
 
             OutlinedTextField(
                 value = dateInput,
@@ -775,20 +756,28 @@ private fun EditTransactionBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            val isDirectAsset = tx.isExpense && sourceModeInput == ExpenseSourceMode.DIRECT_ASSET
+            val hasValidSource = if (tx.isExpense) {
+                if (isDirectAsset) assetInput.isNotBlank() else pocketInput.isNotBlank()
+            } else {
+                assetInput.isNotBlank()
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(sakuColors.title)
-                    .clickable(enabled = amountInput > 0L) {
+                    .clickable(enabled = amountInput > 0L && hasValidSource) {
                         onSave(
                             titleInput.trim().ifBlank { tx.title },
                             amountInput.coerceAtLeast(1L),
                             categoryInput,
-                            pocketInput,
+                            if (tx.isExpense && !isDirectAsset) pocketInput else "",
                             dateInput.trim(),
                             notesInput.trim(),
-                            assetInput
+                            if (!tx.isExpense || isDirectAsset) assetInput else "",
+                            isDirectAsset
                         )
                     }
                     .padding(vertical = 14.dp),

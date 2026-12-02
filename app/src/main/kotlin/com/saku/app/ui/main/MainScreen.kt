@@ -46,7 +46,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -537,32 +536,34 @@ fun HeroBalanceCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
         ) {
-            // Label Row (end padding reserves space for top-right visibility button)
+            // Label + inline visibility toggle (44dp min height keeps touch target accessible)
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 36.dp),
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleVisibility)
+                    .padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(SakuEmerald, CircleShape)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = strings.totalBalance,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = Color(0xFFEAF3EF),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    painter = painterResource(id = if (isVisible) SakuIcons.Eye else SakuIcons.EyeOff),
+                    contentDescription = "Toggle saldo visibility",
+                    tint = Color(0xFFEAF3EF),
+                    modifier = Modifier.size(20.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
 
             // Main Balance Number (auto-fits on narrow screens or large balances)
             AutoFitSingleLineText(
@@ -602,22 +603,6 @@ fun HeroBalanceCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-
-        // Top-right visibility toggle keeps a 44dp touch target without inflating the label row height
-        IconButton(
-            onClick = onToggleVisibility,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 7.dp, end = 8.dp)
-                .size(44.dp)
-        ) {
-            Icon(
-                painter = painterResource(id = if (isVisible) SakuIcons.Eye else SakuIcons.EyeOff),
-                contentDescription = "Toggle saldo visibility",
-                tint = Color(0xFFEAF3EF),
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }

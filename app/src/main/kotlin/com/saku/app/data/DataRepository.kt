@@ -18,6 +18,7 @@ import com.saku.app.ui.theme.SakuAmberBg
 import com.saku.app.ui.theme.SakuBlue
 import com.saku.app.ui.theme.SakuBlueBg
 import com.saku.app.ui.theme.SakuEmerald
+import com.saku.app.ui.theme.SakuIcons
 import com.saku.app.ui.theme.SakuPurple
 import com.saku.app.ui.theme.SakuPurpleBg
 import com.saku.app.util.SakuDateUtils
@@ -73,7 +74,8 @@ interface DataRepository {
         method: String = "Manual",
         timestampMillis: Long = SakuDateUtils.parseDateTextToMillis(dateText),
         assetId: String = "",
-        receiptImagePath: String? = null
+        receiptImagePath: String? = null,
+        isDirectAssetExpense: Boolean = false
     ) {
         addTransaction(title, amount, isExpense, categoryType, pocketName, dateText, notes, method)
     }
@@ -88,7 +90,8 @@ interface DataRepository {
         dateText: String,
         notes: String,
         timestampMillis: Long = SakuDateUtils.parseDateTextToMillis(dateText),
-        assetId: String? = null
+        assetId: String? = null,
+        isDirectAssetExpense: Boolean? = null
     ) {}
 
     fun deleteTransaction(id: String)
@@ -112,7 +115,10 @@ interface DataRepository {
         categoryType: CategoryType = CategoryType.GENERAL,
         @DrawableRes iconRes: Int? = null,
         alertEnabled: Boolean = true,
-        resetCycle: String = "Setiap Tanggal 1 Awal Bulan"
+        resetCycle: String = "Setiap Tanggal 1 Awal Bulan",
+        fundingSources: List<PocketFundingSource> = emptyList(),
+        categoryId: String? = null,
+        categoryLabel: String? = null
     ) {
         addPocket(name, category, limit, accentColor, bgColor, categoryType, iconRes)
     }
@@ -130,10 +136,19 @@ interface DataRepository {
         category: PocketCategory,
         limit: Long,
         alertEnabled: Boolean? = null,
-        resetCycle: String? = null
+        resetCycle: String? = null,
+        fundingSources: List<PocketFundingSource>? = null,
+        categoryId: String? = null,
+        categoryLabel: String? = null
     ) {
         updatePocket(id, name, category, limit)
     }
+
+    fun updateBudgetCategoryReferences(categoryId: String, newLabel: String) {}
+
+    fun clearBudgetCategoryReferences(categoryId: String) {}
+
+    fun availableBalanceForAsset(assetId: String, excludePocketId: String? = null): Long = 0L
 
     fun deletePocket(id: String)
 
@@ -163,7 +178,9 @@ interface DataRepository {
         assetClass: AssetClass,
         yieldText: String = "+5.0%",
         isLiquid: Boolean = assetClass != AssetClass.INVESTMENT,
-        includeInBalance: Boolean = (assetClass == AssetClass.CASH || assetClass == AssetClass.CASH_RESERVE)
+        includeInBalance: Boolean = (assetClass == AssetClass.CASH || assetClass == AssetClass.CASH_RESERVE),
+        iconKey: String = "bank",
+        customIconPath: String? = null
     ) {
         addAssetWithLiquidity(name, institution, amount, assetClass, yieldText, isLiquid)
     }
@@ -197,12 +214,19 @@ interface DataRepository {
         assetClass: AssetClass,
         yieldText: String,
         isLiquid: Boolean? = null,
-        includeInBalance: Boolean? = null
+        includeInBalance: Boolean? = null,
+        iconKey: String? = null,
+        customIconPath: String? = null,
+        updateIcon: Boolean = false
     ) {
         updateAssetWithLiquidity(id, name, institution, amount, assetClass, yieldText, isLiquid)
     }
 
     fun setAssetsIncludedInBalance(includedAssetIds: Set<String>) {}
+
+    fun clearCustomIconReferences(removedImagePath: String) {}
+
+    fun clearBrandLogoReferences(removedIconKey: String) {}
 
     fun deleteAsset(id: String) {}
 
@@ -284,6 +308,7 @@ class DefaultDataRepository internal constructor(
                     )
                     applyDemoProfileIfBlank(seeded)
                     prefs.markDummySeededOnce()
+                    prefs.markDummyAssetSyncDone()
                     existingPockets = dao.getAllPockets()
                     existingTxs = dao.getAllTransactions()
                     existingAssets = dao.getAllAssets()
@@ -291,9 +316,66 @@ class DefaultDataRepository internal constructor(
                     prefs.markDummySeededOnce()
                 }
 
-                _pocketsList.value = existingPockets.map { it.toModel() }
+                var pocketModels = existingPockets.map { it.toModel() }
+                var assetModels = existingAssets.map { it.toModel() }
+
+                if (!isDbEmpty && prefs != null && !prefs.isDummyAssetSyncDone()) {
+                    val hasDummyData = pocketModels.any { it.id.startsWith("dummy_p_") } ||
+                        assetModels.any { it.id.startsWith("dummy_a_") }
+                    if (hasDummyData) {
+                        val refDataset = SakuDummyDataFactory.create(nowMillis = clockMillis())
+                        val refAssetsById = refDataset.assets.associateBy { it.id }
+                        val refPocketsById = refDataset.pockets.associateBy { it.id }
+                        val existingAssetIds = assetModels.map { it.id }.toSet()
+
+                        var assetsUpdated = false
+                        assetModels = assetModels.map { asset ->
+                            val refAsset = refAssetsById[asset.id]
+                            if (refAsset != null &&
+                                asset.iconKey == "bank" &&
+                                asset.customIconPath.isNullOrBlank() &&
+                                refAsset.iconKey != "bank"
+                            ) {
+                                assetsUpdated = true
+                                asset.copy(iconKey = refAsset.iconKey)
+                            } else {
+                                asset
+                            }
+                        }
+
+                        var pocketsUpdated = false
+                        pocketModels = pocketModels.map { pocket ->
+                            val refPocket = refPocketsById[pocket.id]
+                            if (refPocket != null &&
+                                pocket.fundingSources.isEmpty() &&
+                                pocket.limit == refPocket.limit &&
+                                refPocket.fundingSources.all { it.assetId in existingAssetIds }
+                            ) {
+                                pocketsUpdated = true
+                                pocket.copy(
+                                    fundingSources = distributeSpentAcrossSources(
+                                        totalSpent = pocket.spent,
+                                        sources = refPocket.fundingSources
+                                    )
+                                )
+                            } else {
+                                pocket
+                            }
+                        }
+
+                        if (assetsUpdated) {
+                            dao.upsertAssets(assetModels.mapIndexed { idx, item -> item.toEntity(idx) })
+                        }
+                        if (pocketsUpdated) {
+                            dao.upsertPockets(pocketModels.mapIndexed { idx, item -> item.toEntity(idx) })
+                        }
+                    }
+                    prefs.markDummyAssetSyncDone()
+                }
+
+                _pocketsList.value = pocketModels
                 _transactionsList.value = existingTxs.map { it.toModel() }
-                _assetsList.value = existingAssets.map { it.toModel() }
+                _assetsList.value = assetModels
                 prefs?.markDatabaseSeeded()
             }
         }
@@ -407,10 +489,21 @@ class DefaultDataRepository internal constructor(
 
     private fun buildAssetsOverview(): AssetsOverviewData {
         val assets = _assetsList.value
+        val pockets = _pocketsList.value
         val total = assets.sumOf { it.amount.coerceAtLeast(0L) }
         val itemShares = computeSharePercentages(assets.map { it.amount })
         val updatedAssets = assets.mapIndexed { index, asset ->
-            asset.copy(sharePercent = itemShares[index])
+            val reserved = pockets.sumOf { pocket ->
+                pocket.fundingSources
+                    .filter { it.assetId == asset.id }
+                    .sumOf { it.remainingAmount }
+            }
+            val available = (asset.amount - reserved).coerceAtLeast(0L)
+            asset.copy(
+                sharePercent = itemShares[index],
+                allocatedToPockets = reserved,
+                availableForAllocation = available
+            )
         }
         val classTotals = listOf(
             AssetClass.CASH,
@@ -447,54 +540,75 @@ class DefaultDataRepository internal constructor(
         )
     }
 
+    override fun availableBalanceForAsset(assetId: String, excludePocketId: String?): Long {
+        val asset = _assetsList.value.find { it.id == assetId } ?: return 0L
+        val reservedByOtherPockets = _pocketsList.value
+            .filter { it.id != excludePocketId }
+            .sumOf { pocket ->
+                pocket.fundingSources
+                    .filter { it.assetId == assetId }
+                    .sumOf { it.remainingAmount }
+            }
+        return (asset.amount - reservedByOtherPockets).coerceAtLeast(0L)
+    }
+
+    private fun sanitizeFundingSources(
+        requestedSources: List<PocketFundingSource>,
+        excludePocketId: String?,
+        existingPocketSpent: Long = 0L
+    ): List<PocketFundingSource> {
+        if (requestedSources.isEmpty()) return emptyList()
+        val existingIds = _assetsList.value.map { it.id }.toSet()
+        val merged = linkedMapOf<String, Long>()
+        requestedSources.forEach { src ->
+            if (src.assetId in existingIds && src.allocatedAmount > 0L) {
+                merged[src.assetId] = (merged[src.assetId] ?: 0L) + src.allocatedAmount
+            }
+        }
+        // Cap each asset's remaining allocation by its available unallocated balance.
+        var remainingExistingSpent = existingPocketSpent.coerceAtLeast(0L)
+        return merged.entries.mapNotNull { (assetId, requestedAlloc) ->
+            val absorbedSpent = minOf(remainingExistingSpent, requestedAlloc)
+            remainingExistingSpent -= absorbedSpent
+            val available = availableBalanceForAsset(assetId, excludePocketId)
+            val maxAllowedAlloc = absorbedSpent + available
+            val safeAlloc = requestedAlloc.coerceAtMost(maxAllowedAlloc)
+            if (safeAlloc > 0L) {
+                PocketFundingSource(
+                    assetId = assetId,
+                    allocatedAmount = safeAlloc,
+                    spentAmount = minOf(absorbedSpent, safeAlloc)
+                )
+            } else {
+                null
+            }
+        }
+    }
+
     private fun adjustPocketSpent(
         pocketName: String,
-        categoryType: CategoryType,
         delta: Long
     ) {
+        if (pocketName.isBlank() || delta == 0L) return
         val current = _pocketsList.value
-        val hasExactNameMatch = current.any { it.name.equals(pocketName, ignoreCase = true) }
+        if (current.none { it.name.equals(pocketName, ignoreCase = true) }) return
         _pocketsList.value = current.map { pocket ->
-            val shouldUpdate = if (hasExactNameMatch) {
-                pocket.name.equals(pocketName, ignoreCase = true)
-            } else {
-                categoryType != CategoryType.GENERAL && pocket.categoryType == categoryType
-            }
-            if (shouldUpdate) {
+            if (pocket.name.equals(pocketName, ignoreCase = true)) {
                 val newSpent = (pocket.spent + delta).coerceAtLeast(0L)
                 val newRemaining = (pocket.limit - newSpent).coerceAtLeast(0L)
                 val (statusText, statusColor, statusBg) = computePocketStatus(newSpent, pocket.limit)
+                val updatedSources = if (pocket.fundingSources.isNotEmpty()) {
+                    distributeSpentAcrossSources(newSpent, pocket.fundingSources)
+                } else {
+                    emptyList()
+                }
                 pocket.copy(
                     spent = newSpent,
                     remaining = newRemaining,
                     statusText = statusText,
                     statusColor = statusColor,
-                    statusBg = statusBg
-                )
-            } else {
-                pocket
-            }
-        }
-        persistPockets()
-    }
-
-    private fun adjustPocketAllocation(
-        pocketName: String,
-        delta: Long
-    ) {
-        val current = _pocketsList.value
-        if (!current.any { it.name.equals(pocketName, ignoreCase = true) }) return
-        _pocketsList.value = current.map { pocket ->
-            if (pocket.name.equals(pocketName, ignoreCase = true)) {
-                val newLimit = (pocket.limit + delta).coerceAtLeast(0L)
-                val newRemaining = (newLimit - pocket.spent).coerceAtLeast(0L)
-                val (statusText, statusColor, statusBg) = computePocketStatus(pocket.spent, newLimit)
-                pocket.copy(
-                    limit = newLimit,
-                    remaining = newRemaining,
-                    statusText = statusText,
-                    statusColor = statusColor,
-                    statusBg = statusBg
+                    statusBg = statusBg,
+                    fundingSources = updatedSources
                 )
             } else {
                 pocket
@@ -528,21 +642,107 @@ class DefaultDataRepository internal constructor(
         persistAssets()
     }
 
-    private fun applyTransactionImpact(tx: TransactionItem, direction: Int) {
+    private fun computeExpenseAssetDeductions(
+        absAmount: Long,
+        pocketName: String,
+        requestedAssetId: String,
+        isDirectAssetExpense: Boolean
+    ): Pair<String, List<AssetDeduction>> {
+        if (absAmount <= 0L) return "" to emptyList()
+        val assetsById = _assetsList.value.associate { it.id to it.amount }.toMutableMap()
+
+        if (!isDirectAssetExpense && pocketName.isNotBlank()) {
+            val targetPocket = _pocketsList.value.find { it.name.equals(pocketName, ignoreCase = true) }
+            if (targetPocket != null && targetPocket.fundingSources.isNotEmpty()) {
+                val deductedByAsset = linkedMapOf<String, Long>()
+                var remainingToDeduct = absAmount
+
+                // Pass 1: deduct sequentially from remaining allocated quota of each funding source
+                for (source in targetPocket.fundingSources) {
+                    if (remainingToDeduct <= 0L) break
+                    val assetBal = assetsById[source.assetId] ?: 0L
+                    val take = minOf(remainingToDeduct, source.remainingAmount, assetBal).coerceAtLeast(0L)
+                    if (take > 0L) {
+                        deductedByAsset[source.assetId] = (deductedByAsset[source.assetId] ?: 0L) + take
+                        assetsById[source.assetId] = assetBal - take
+                        remainingToDeduct -= take
+                    }
+                }
+
+                // Pass 2: if overbudget (or an asset dropped below quota), cover remainder from linked assets in order
+                if (remainingToDeduct > 0L) {
+                    for (source in targetPocket.fundingSources) {
+                        if (remainingToDeduct <= 0L) break
+                        val assetBal = assetsById[source.assetId] ?: 0L
+                        val take = minOf(remainingToDeduct, assetBal).coerceAtLeast(0L)
+                        if (take > 0L) {
+                            deductedByAsset[source.assetId] = (deductedByAsset[source.assetId] ?: 0L) + take
+                            assetsById[source.assetId] = assetBal - take
+                            remainingToDeduct -= take
+                        }
+                    }
+                }
+
+                val deductions = deductedByAsset.entries.map { AssetDeduction(it.key, it.value) }
+                val primaryAssetId = deductions.firstOrNull()?.assetId
+                    ?: targetPocket.fundingSources.firstOrNull()?.assetId.orEmpty()
+                return primaryAssetId to deductions
+            }
+        }
+
+        // Direct asset expense OR legacy pocket without explicit funding sources
+        val resolvedAssetId = if (isDirectAssetExpense) {
+            resolveTargetAssetId(requestedAssetId)
+        } else if (requestedAssetId.isNotBlank() && assetsById.containsKey(requestedAssetId)) {
+            requestedAssetId
+        } else {
+            resolveTargetAssetId("")
+        }
+        if (resolvedAssetId.isBlank()) return "" to emptyList()
+        val assetBal = assetsById[resolvedAssetId] ?: 0L
+        val take = minOf(absAmount, assetBal).coerceAtLeast(0L)
+        val deductions = if (take > 0L) listOf(AssetDeduction(resolvedAssetId, take)) else emptyList()
+        return resolvedAssetId to deductions
+    }
+
+    private fun applyTransactionForward(tx: TransactionItem) {
         val absAmount = abs(tx.amount)
         if (tx.isExpense) {
-            adjustPocketSpent(
-                pocketName = tx.pocketName,
-                categoryType = tx.categoryType,
-                delta = direction * absAmount
-            )
-            adjustAssetAmount(tx.assetId, -direction * absAmount)
+            if (!tx.isDirectAssetExpense && tx.pocketName.isNotBlank()) {
+                adjustPocketSpent(pocketName = tx.pocketName, delta = absAmount)
+            }
+            if (tx.assetDeductions.isNotEmpty()) {
+                tx.assetDeductions.forEach { d -> adjustAssetAmount(d.assetId, -d.amount) }
+            } else if (tx.assetId.isNotBlank()) {
+                adjustAssetAmount(tx.assetId, -absAmount)
+            }
         } else {
-            adjustPocketAllocation(
-                pocketName = tx.pocketName,
-                delta = direction * absAmount
-            )
-            adjustAssetAmount(tx.assetId, direction * absAmount)
+            // Income goes directly to the selected asset account without altering pocket limits
+            if (tx.assetDeductions.isNotEmpty()) {
+                tx.assetDeductions.forEach { d -> adjustAssetAmount(d.assetId, d.amount) }
+            } else if (tx.assetId.isNotBlank()) {
+                adjustAssetAmount(tx.assetId, absAmount)
+            }
+        }
+    }
+
+    private fun reverseTransactionImpact(tx: TransactionItem) {
+        val absAmount = abs(tx.amount)
+        if (tx.isExpense) {
+            if (!tx.isDirectAssetExpense && tx.pocketName.isNotBlank()) {
+                adjustPocketSpent(pocketName = tx.pocketName, delta = -absAmount)
+            }
+            if (tx.assetDeductions.isNotEmpty()) {
+                tx.assetDeductions.forEach { d -> adjustAssetAmount(d.assetId, d.amount) }
+            } else if (tx.assetId.isNotBlank()) {
+                adjustAssetAmount(tx.assetId, absAmount)
+            }
+        } else {
+            if (tx.assetDeductions.isNotEmpty()) {
+                tx.assetDeductions.forEach { d -> adjustAssetAmount(d.assetId, -d.amount) }
+            } else if (tx.assetId.isNotBlank()) {
+                adjustAssetAmount(tx.assetId, -absAmount)
+            }
         }
     }
 
@@ -567,7 +767,8 @@ class DefaultDataRepository internal constructor(
             method = method,
             timestampMillis = SakuDateUtils.parseDateTextToMillis(dateText, clockMillis()),
             assetId = resolveTargetAssetId(""),
-            receiptImagePath = null
+            receiptImagePath = null,
+            isDirectAssetExpense = false
         )
     }
 
@@ -582,12 +783,32 @@ class DefaultDataRepository internal constructor(
         method: String,
         timestampMillis: Long,
         assetId: String,
-        receiptImagePath: String?
+        receiptImagePath: String?,
+        isDirectAssetExpense: Boolean
     ) {
         val newId = "tx_${System.currentTimeMillis()}_${idSequence.incrementAndGet()}"
         val absAmount = abs(amount)
         val signedAmount = if (isExpense) -absAmount else absAmount
-        val resolvedAssetId = resolveTargetAssetId(assetId)
+        val effectiveDirectAsset = isExpense && isDirectAssetExpense
+        val effectivePocketName = if (effectiveDirectAsset) "" else pocketName
+
+        val (resolvedAssetId, deductions) = if (isExpense) {
+            computeExpenseAssetDeductions(
+                absAmount = absAmount,
+                pocketName = effectivePocketName,
+                requestedAssetId = assetId,
+                isDirectAssetExpense = effectiveDirectAsset
+            )
+        } else {
+            val targetAssetId = resolveTargetAssetId(assetId)
+            val incomeDeductions = if (targetAssetId.isNotBlank() && absAmount > 0L) {
+                listOf(AssetDeduction(targetAssetId, absAmount))
+            } else {
+                emptyList()
+            }
+            targetAssetId to incomeDeductions
+        }
+
         val normalizedDate = if (
             dateText.isBlank() ||
             dateText.equals("Hari ini", ignoreCase = true) ||
@@ -609,20 +830,22 @@ class DefaultDataRepository internal constructor(
             amount = signedAmount,
             isExpense = isExpense,
             categoryType = categoryType,
-            pocketName = pocketName,
+            pocketName = effectivePocketName,
             dateText = normalizedDate,
             method = method,
             notes = notes,
             timestampMillis = timestampMillis,
             assetId = resolvedAssetId,
-            receiptImagePath = receiptImagePath
+            receiptImagePath = receiptImagePath,
+            isDirectAssetExpense = effectiveDirectAsset,
+            assetDeductions = deductions
         )
 
         _transactionsList.value = (listOf(newItem) + _transactionsList.value)
             .sortedByDescending { it.timestampMillis }
         persistTransaction(newItem)
 
-        applyTransactionImpact(newItem, direction = +1)
+        applyTransactionForward(newItem)
         recomputeState()
     }
 
@@ -636,16 +859,41 @@ class DefaultDataRepository internal constructor(
         dateText: String,
         notes: String,
         timestampMillis: Long,
-        assetId: String?
+        assetId: String?,
+        isDirectAssetExpense: Boolean?
     ) {
         val oldItem = _transactionsList.value.find { it.id == id } ?: return
 
-        // Revert old impact on pockets & assets
-        applyTransactionImpact(oldItem, direction = -1)
+        // Revert old impact on pockets & assets first so available asset balances are restored
+        reverseTransactionImpact(oldItem)
 
         val absAmount = abs(amount)
         val signedAmount = if (isExpense) -absAmount else absAmount
-        val resolvedAssetId = resolveTargetAssetId(assetId ?: oldItem.assetId)
+        val effectiveDirectAsset = if (isExpense) (isDirectAssetExpense ?: oldItem.isDirectAssetExpense) else false
+        val effectivePocketName = if (effectiveDirectAsset) {
+            ""
+        } else {
+            pocketName.ifBlank { oldItem.pocketName }
+        }
+        val requestedAssetId = assetId ?: oldItem.assetId
+
+        val (resolvedAssetId, deductions) = if (isExpense) {
+            computeExpenseAssetDeductions(
+                absAmount = absAmount,
+                pocketName = effectivePocketName,
+                requestedAssetId = requestedAssetId,
+                isDirectAssetExpense = effectiveDirectAsset
+            )
+        } else {
+            val targetAssetId = resolveTargetAssetId(requestedAssetId)
+            val incomeDeductions = if (targetAssetId.isNotBlank() && absAmount > 0L) {
+                listOf(AssetDeduction(targetAssetId, absAmount))
+            } else {
+                emptyList()
+            }
+            targetAssetId to incomeDeductions
+        }
+
         val normalizedDate = if (dateText.isBlank()) {
             SakuDateUtils.formatTimestamp(timestampMillis, isEn = false)
         } else {
@@ -658,11 +906,13 @@ class DefaultDataRepository internal constructor(
             amount = signedAmount,
             isExpense = isExpense,
             categoryType = categoryType,
-            pocketName = pocketName.ifBlank { oldItem.pocketName },
+            pocketName = effectivePocketName,
             dateText = normalizedDate,
             notes = notes,
             timestampMillis = timestampMillis,
-            assetId = resolvedAssetId
+            assetId = resolvedAssetId,
+            isDirectAssetExpense = effectiveDirectAsset,
+            assetDeductions = deductions
         )
 
         _transactionsList.value = _transactionsList.value
@@ -670,7 +920,7 @@ class DefaultDataRepository internal constructor(
             .sortedByDescending { it.timestampMillis }
         persistTransaction(updatedItem)
 
-        applyTransactionImpact(updatedItem, direction = +1)
+        applyTransactionForward(updatedItem)
         recomputeState()
     }
 
@@ -681,7 +931,7 @@ class DefaultDataRepository internal constructor(
             dbScope.launch { sakuDao.deleteTransactionById(id) }
         }
 
-        applyTransactionImpact(itemToDelete, direction = -1)
+        reverseTransactionImpact(itemToDelete)
         recomputeState()
     }
 
@@ -714,10 +964,22 @@ class DefaultDataRepository internal constructor(
         categoryType: CategoryType,
         @DrawableRes iconRes: Int?,
         alertEnabled: Boolean,
-        resetCycle: String
+        resetCycle: String,
+        fundingSources: List<PocketFundingSource>,
+        categoryId: String?,
+        categoryLabel: String?
     ) {
         val newId = "p_${System.currentTimeMillis()}_${idSequence.incrementAndGet()}"
-        val safeLimit = limit.coerceAtLeast(0L)
+        val sanitizedSources = sanitizeFundingSources(
+            requestedSources = fundingSources,
+            excludePocketId = null,
+            existingPocketSpent = 0L
+        )
+        val safeLimit = if (fundingSources.isNotEmpty()) {
+            sanitizedSources.sumOf { it.allocatedAmount }
+        } else {
+            limit.coerceAtLeast(0L)
+        }
         val (statusText, statusColor, statusBg) = computePocketStatus(0L, safeLimit)
         val newPocket = PocketDetailItem(
             id = newId,
@@ -734,7 +996,10 @@ class DefaultDataRepository internal constructor(
             categoryType = categoryType,
             iconRes = iconRes,
             alertEnabled = alertEnabled,
-            resetCycle = resetCycle
+            resetCycle = resetCycle,
+            fundingSources = sanitizedSources,
+            categoryId = categoryId?.takeIf { it.isNotBlank() } ?: category.name,
+            categoryLabel = categoryLabel?.trim().orEmpty()
         )
         _pocketsList.value = _pocketsList.value + newPocket
         persistPockets()
@@ -747,7 +1012,7 @@ class DefaultDataRepository internal constructor(
         category: PocketCategory,
         limit: Long
     ) {
-        updatePocketWithOptions(id, name, category, limit, null, null)
+        updatePocketWithOptions(id, name, category, limit, null, null, null, null, null)
     }
 
     override fun updatePocketWithOptions(
@@ -756,14 +1021,33 @@ class DefaultDataRepository internal constructor(
         category: PocketCategory,
         limit: Long,
         alertEnabled: Boolean?,
-        resetCycle: String?
+        resetCycle: String?,
+        fundingSources: List<PocketFundingSource>?,
+        categoryId: String?,
+        categoryLabel: String?
     ) {
-        val safeLimit = limit.coerceAtLeast(0L)
         val oldPocket = _pocketsList.value.find { it.id == id }
         val resolvedName = name.ifBlank { oldPocket?.name.orEmpty() }
 
         _pocketsList.value = _pocketsList.value.map { pocket ->
             if (pocket.id == id) {
+                val resolvedSources = when {
+                    fundingSources != null -> sanitizeFundingSources(
+                        requestedSources = fundingSources,
+                        excludePocketId = id,
+                        existingPocketSpent = pocket.spent
+                    )
+                    pocket.fundingSources.isNotEmpty() -> distributeSpentAcrossSources(
+                        totalSpent = pocket.spent,
+                        sources = pocket.fundingSources
+                    )
+                    else -> emptyList()
+                }
+                val safeLimit = if (fundingSources != null) {
+                    resolvedSources.sumOf { it.allocatedAmount }
+                } else {
+                    limit.coerceAtLeast(0L)
+                }
                 val newRemaining = (safeLimit - pocket.spent).coerceAtLeast(0L)
                 val (statusText, statusColor, statusBg) = computePocketStatus(pocket.spent, safeLimit)
                 pocket.copy(
@@ -775,7 +1059,11 @@ class DefaultDataRepository internal constructor(
                     statusColor = statusColor,
                     statusBg = statusBg,
                     alertEnabled = alertEnabled ?: pocket.alertEnabled,
-                    resetCycle = resetCycle ?: pocket.resetCycle
+                    resetCycle = resetCycle ?: pocket.resetCycle,
+                    fundingSources = resolvedSources,
+                    categoryId = categoryId?.takeIf { it.isNotBlank() }
+                        ?: if (category != pocket.category) category.name else pocket.categoryId,
+                    categoryLabel = categoryLabel?.trim() ?: pocket.categoryLabel
                 )
             } else {
                 pocket
@@ -785,7 +1073,7 @@ class DefaultDataRepository internal constructor(
 
         if (oldPocket != null && resolvedName.isNotBlank() && !oldPocket.name.equals(resolvedName, ignoreCase = true)) {
             val updatedTxs = _transactionsList.value.map { tx ->
-                if (tx.pocketName.equals(oldPocket.name, ignoreCase = true)) {
+                if (!tx.isDirectAssetExpense && tx.pocketName.equals(oldPocket.name, ignoreCase = true)) {
                     tx.copy(pocketName = resolvedName)
                 } else {
                     tx
@@ -857,7 +1145,9 @@ class DefaultDataRepository internal constructor(
         assetClass: AssetClass,
         yieldText: String,
         isLiquid: Boolean,
-        includeInBalance: Boolean
+        includeInBalance: Boolean,
+        iconKey: String,
+        customIconPath: String?
     ) {
         val newId = "a_${System.currentTimeMillis()}_${idSequence.incrementAndGet()}"
         val (badgeColor, badgeBg, accentColor, bgColor) = assetClassStyle(assetClass)
@@ -875,7 +1165,9 @@ class DefaultDataRepository internal constructor(
             bgColor = bgColor,
             assetClass = assetClass,
             isLiquid = isLiquid,
-            includeInBalance = includeInBalance
+            includeInBalance = includeInBalance,
+            iconKey = iconKey.ifBlank { "bank" },
+            customIconPath = customIconPath?.takeIf { it.isNotBlank() }
         )
         _assetsList.value = _assetsList.value + newAsset
         persistAssets()
@@ -913,11 +1205,24 @@ class DefaultDataRepository internal constructor(
         assetClass: AssetClass,
         yieldText: String,
         isLiquid: Boolean?,
-        includeInBalance: Boolean?
+        includeInBalance: Boolean?,
+        iconKey: String?,
+        customIconPath: String?,
+        updateIcon: Boolean
     ) {
         val (badgeColor, badgeBg, accentColor, bgColor) = assetClassStyle(assetClass)
         _assetsList.value = _assetsList.value.map { asset ->
             if (asset.id == id) {
+                val resolvedIconKey = if (updateIcon) {
+                    iconKey?.takeIf { it.isNotBlank() } ?: asset.iconKey
+                } else {
+                    asset.iconKey
+                }
+                val resolvedCustomPath = if (updateIcon) {
+                    customIconPath?.takeIf { it.isNotBlank() }
+                } else {
+                    asset.customIconPath
+                }
                 asset.copy(
                     name = name.ifBlank { asset.name },
                     institution = institution.ifBlank { asset.institution },
@@ -929,7 +1234,9 @@ class DefaultDataRepository internal constructor(
                     bgColor = bgColor,
                     assetClass = assetClass,
                     isLiquid = isLiquid ?: asset.isLiquid,
-                    includeInBalance = includeInBalance ?: asset.includeInBalance
+                    includeInBalance = includeInBalance ?: asset.includeInBalance,
+                    iconKey = resolvedIconKey,
+                    customIconPath = resolvedCustomPath
                 )
             } else {
                 asset
@@ -947,8 +1254,99 @@ class DefaultDataRepository internal constructor(
         recomputeState()
     }
 
+    override fun updateBudgetCategoryReferences(categoryId: String, newLabel: String) {
+        val trimmed = newLabel.trim()
+        if (categoryId.isBlank() || trimmed.isEmpty()) return
+        var changed = false
+        _pocketsList.value = _pocketsList.value.map { pocket ->
+            if (pocket.categoryId == categoryId) {
+                changed = true
+                pocket.copy(categoryLabel = trimmed)
+            } else {
+                pocket
+            }
+        }
+        if (changed) {
+            persistPockets()
+            recomputeState()
+        }
+    }
+
+    override fun clearBudgetCategoryReferences(categoryId: String) {
+        if (categoryId.isBlank()) return
+        var changed = false
+        _pocketsList.value = _pocketsList.value.map { pocket ->
+            if (pocket.categoryId == categoryId) {
+                changed = true
+                pocket.copy(categoryId = "", categoryLabel = "")
+            } else {
+                pocket
+            }
+        }
+        if (changed) {
+            persistPockets()
+            recomputeState()
+        }
+    }
+
+    override fun clearCustomIconReferences(removedImagePath: String) {
+        if (removedImagePath.isBlank()) return
+        var changed = false
+        _assetsList.value = _assetsList.value.map { asset ->
+            if (asset.customIconPath == removedImagePath) {
+                changed = true
+                asset.copy(customIconPath = null)
+            } else {
+                asset
+            }
+        }
+        if (changed) {
+            persistAssets()
+            recomputeState()
+        }
+    }
+
+    override fun clearBrandLogoReferences(removedIconKey: String) {
+        if (removedIconKey.isBlank()) return
+        var changed = false
+        _assetsList.value = _assetsList.value.map { asset ->
+            if (asset.iconKey == removedIconKey && asset.customIconPath.isNullOrBlank()) {
+                changed = true
+                asset.copy(iconKey = SakuIcons.DEFAULT_ASSET_ICON_KEY)
+            } else {
+                asset
+            }
+        }
+        if (changed) {
+            persistAssets()
+            recomputeState()
+        }
+    }
+
     override fun deleteAsset(id: String) {
         _assetsList.value = _assetsList.value.filterNot { it.id == id }
+        var pocketsChanged = false
+        _pocketsList.value = _pocketsList.value.map { pocket ->
+            if (pocket.fundingSources.any { it.assetId == id }) {
+                pocketsChanged = true
+                val remainingSources = pocket.fundingSources.filterNot { it.assetId == id }
+                val newLimit = remainingSources.sumOf { it.allocatedAmount }
+                val redistributed = distributeSpentAcrossSources(pocket.spent, remainingSources)
+                val newRemaining = (newLimit - pocket.spent).coerceAtLeast(0L)
+                val (statusText, statusColor, statusBg) = computePocketStatus(pocket.spent, newLimit)
+                pocket.copy(
+                    limit = newLimit,
+                    remaining = newRemaining,
+                    statusText = statusText,
+                    statusColor = statusColor,
+                    statusBg = statusBg,
+                    fundingSources = redistributed
+                )
+            } else {
+                pocket
+            }
+        }
+        if (pocketsChanged) persistPockets()
         dao?.let { sakuDao ->
             dbScope.launch { sakuDao.deleteAssetById(id) }
         }
@@ -1225,6 +1623,19 @@ internal fun categoryLabelId(categoryType: CategoryType): String = when (categor
     CategoryType.ENTERTAINMENT -> "Hiburan"
     CategoryType.INCOME -> "Pemasukan"
     CategoryType.GENERAL -> "Umum"
+}
+
+internal fun distributeSpentAcrossSources(
+    totalSpent: Long,
+    sources: List<PocketFundingSource>
+): List<PocketFundingSource> {
+    var remainingSpent = totalSpent.coerceAtLeast(0L)
+    return sources.map { source ->
+        val alloc = source.allocatedAmount.coerceAtLeast(0L)
+        val absorbed = minOf(remainingSpent, alloc)
+        remainingSpent -= absorbed
+        source.copy(allocatedAmount = alloc, spentAmount = absorbed)
+    }
 }
 
 internal fun assetClassColors(assetClass: AssetClass): Pair<Color, Color> = when (assetClass) {

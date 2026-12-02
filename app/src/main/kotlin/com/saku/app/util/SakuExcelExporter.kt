@@ -67,7 +67,11 @@ object SakuExcelExporter {
                 timeText = formatTimeText(tx.timestampMillis, tx.dateText),
                 title = SakuTextLocalization.localizeTransactionTitle(tx.title, isEn),
                 category = categoryLabelForReport(tx.categoryType, tx.isExpense, isEn),
-                pocket = SakuTextLocalization.localizePocketName(tx.pocketName, isEn),
+                pocket = when {
+                    tx.pocketName.isNotBlank() -> SakuTextLocalization.localizePocketName(tx.pocketName, isEn)
+                    tx.isDirectAssetExpense -> if (isEn) "Direct from Asset" else "Langsung dari Aset"
+                    else -> if (isEn) "Asset Account" else "Akun Aset"
+                },
                 type = if (tx.isExpense) {
                     if (isEn) "Expense" else "Pengeluaran"
                 } else {

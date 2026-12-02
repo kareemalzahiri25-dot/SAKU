@@ -97,9 +97,7 @@ import com.saku.app.ui.theme.SakuIncomeGreen
 import com.saku.app.ui.theme.SakuMintLight
 import com.saku.app.ui.theme.sakuColors
 import com.saku.app.util.ImageUtils
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -111,6 +109,8 @@ fun ProfileScreen(
     onNavigateToEditProfile: () -> Unit = {},
     onNavigateToGeminiApi: () -> Unit = {},
     onNavigateToBalanceSources: () -> Unit = {},
+    onNavigateToAssetIcons: () -> Unit = {},
+    onNavigateToBudgetCategories: () -> Unit = {},
     onNavigateToAdd: () -> Unit = {},
     onLogout: () -> Unit = {},
     dataRepository: DataRepository? = null,
@@ -184,8 +184,6 @@ fun ProfileScreen(
     var showThemeSheet by remember { mutableStateOf(false) }
     var showLanguageSheet by remember { mutableStateOf(false) }
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
-    var showLoadDummyDialog by remember { mutableStateOf(false) }
-    var showClearDataDialog by remember { mutableStateOf(false) }
 
     val handleBiometricToggle: (Boolean) -> Unit = { targetState ->
         if (targetState) {
@@ -483,6 +481,22 @@ fun ProfileScreen(
                             title = strings.balanceSourceTitle,
                             onClick = onNavigateToBalanceSources
                         )
+
+                        SettingDivider()
+
+                        ProfileNavigationRow(
+                            iconRes = SakuIcons.Gallery,
+                            title = if (isEn) "Asset Icons & Logos" else "Ikon & Logo Aset",
+                            onClick = onNavigateToAssetIcons
+                        )
+
+                        SettingDivider()
+
+                        ProfileNavigationRow(
+                            iconRes = SakuIcons.Pockets,
+                            title = if (isEn) "Budget Categories" else "Kategori Anggaran",
+                            onClick = onNavigateToBudgetCategories
+                        )
                     }
                 }
             }
@@ -527,33 +541,6 @@ fun ProfileScreen(
                             title = strings.notificationTitle,
                             checked = notificationEnabled,
                             onCheckedChange = handleNotificationToggle
-                        )
-                    }
-                }
-            }
-
-            // 4b. Group 3: Demo Data Controls
-            item {
-                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    ProfileSectionLabel(strings.sectionDemoData)
-                }
-            }
-
-            item {
-                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    ProfileSettingsCard {
-                        ProfileNavigationRow(
-                            iconRes = SakuIcons.Pockets,
-                            title = strings.loadDummyDataTitle,
-                            onClick = { showLoadDummyDialog = true }
-                        )
-
-                        SettingDivider()
-
-                        ProfileNavigationRow(
-                            iconRes = SakuIcons.Delete,
-                            title = strings.clearAllDataTitle,
-                            onClick = { showClearDataDialog = true }
                         )
                     }
                 }
@@ -665,46 +652,6 @@ fun ProfileScreen(
                 }
             },
             onDismiss = { showLogoutConfirmDialog = false }
-        )
-    }
-
-    if (showLoadDummyDialog) {
-        ProfileConfirmDialog(
-            title = strings.loadDummyConfirmTitle,
-            message = strings.loadDummyConfirmMessage,
-            confirmText = strings.loadDummyConfirmBtn,
-            cancelText = strings.cancel,
-            confirmColor = sakuColors.primary,
-            onConfirm = {
-                showLoadDummyDialog = false
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        resolvedRepository.seedDummyData(replaceExisting = true)
-                    }
-                    snackbarHostState.showSnackbar(strings.dummyDataLoadedSuccess)
-                }
-            },
-            onDismiss = { showLoadDummyDialog = false }
-        )
-    }
-
-    if (showClearDataDialog) {
-        ProfileConfirmDialog(
-            title = strings.clearDataConfirmTitle,
-            message = strings.clearDataConfirmMessage,
-            confirmText = strings.clearDataConfirmBtn,
-            cancelText = strings.cancel,
-            confirmColor = sakuColors.logoutText,
-            onConfirm = {
-                showClearDataDialog = false
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        resolvedRepository.clearAllData()
-                    }
-                    snackbarHostState.showSnackbar(strings.allDataClearedSuccess)
-                }
-            },
-            onDismiss = { showClearDataDialog = false }
         )
     }
 }

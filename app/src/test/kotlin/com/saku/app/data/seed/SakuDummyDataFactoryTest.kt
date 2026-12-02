@@ -45,6 +45,16 @@ class SakuDummyDataFactoryTest {
         assertEquals(20_500_000L, dataset.assets.filter { it.includeInBalance }.sumOf { it.amount })
         assertEquals(100, dataset.assets.sumOf { it.sharePercent })
         assertEquals(AssetClass.entries.toSet(), dataset.assets.map { it.assetClass }.toSet())
+        assertEquals(
+            mapOf(
+                SakuDummyDataFactory.ASSET_BCA_ID to "bank",
+                SakuDummyDataFactory.ASSET_EWALLET_ID to "gopay",
+                SakuDummyDataFactory.ASSET_RDPU_ID to "invest",
+                SakuDummyDataFactory.ASSET_INVEST_ID to "invest",
+                SakuDummyDataFactory.ASSET_GOLD_ID to "gold"
+            ),
+            dataset.assets.associate { it.id to it.iconKey }
+        )
 
         // Cek seluruh kategori kantong & ketiga status kesehatan anggaran
         assertEquals(6, dataset.pockets.size)
@@ -130,6 +140,10 @@ class SakuDummyDataFactoryTest {
         assertEquals(54_000_000L, repo.assetsData.value.totalNetWorth)
         assertEquals(8_400_000L, repo.pocketsData.value.totalBudget)
         assertEquals(4_190_000L, repo.pocketsData.value.usedAmount)
+        val totalPocketRemaining = repo.pocketsData.value.pockets.sumOf { it.remaining }
+        val totalAllocatedInAssets = repo.assetsData.value.assets.sumOf { it.allocatedToPockets }
+        assertEquals(totalPocketRemaining, totalAllocatedInAssets)
+        assertTrue(repo.pocketsData.value.pockets.all { it.fundingSources.isNotEmpty() })
 
         // Tidak menimpa jika replaceExisting = false dan data sudah ada
         repo.addPocket(

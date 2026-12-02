@@ -62,6 +62,7 @@ import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.ui.common.AdaptiveCenteredItem
+import com.saku.app.ui.common.AssetAvatar
 import com.saku.app.ui.common.SakuAdaptiveFormScaffold
 import com.saku.app.ui.common.adaptiveHorizontalPadding
 import com.saku.app.ui.main.AutoFitSingleLineText
@@ -388,28 +389,44 @@ private fun BalanceSourceAssetRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 12.dp)
                 .alpha(contentAlpha),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = asset.name,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = sakuColors.textDark,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            AssetAvatar(
+                iconKey = asset.iconKey,
+                customIconPath = asset.customIconPath,
+                contentDescription = asset.name,
+                size = 36.dp,
+                cornerRadius = 10.dp
             )
-            Text(
-                text = asset.institution,
-                fontSize = 12.sp,
-                color = sakuColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = asset.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sakuColors.textDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (asset.institution.isNotBlank() && asset.institution != "-") {
+                    Text(
+                        text = asset.institution,
+                        fontSize = 12.sp,
+                        color = sakuColors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
         Row(

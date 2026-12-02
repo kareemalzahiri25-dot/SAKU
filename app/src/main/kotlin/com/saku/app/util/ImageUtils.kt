@@ -14,8 +14,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
 
 object ImageUtils {
+    private val assetIconSequence = AtomicLong(0L)
 
     /**
      * Menyalin foto dari URI yang dipilih dari Photo Picker / Galeri
@@ -335,4 +337,88 @@ object ImageUtils {
      */
     @Composable
     fun rememberProfilePreviewBitmap(path: String?): ImageBitmap? = rememberFileBitmap(path, maxDimension = 1440)
+
+    /**
+     * Menyalin dan mengoptimalkan logo/ikon aset (PNG/JPG) ke penyimpanan internal aplikasi
+     * (`filesDir/asset_icons`) dengan transparansi terjaga untuk digunakan berulang kali.
+     */
+    fun saveAssetIconFromUri(context: Context, uri: Uri, maxDimension: Int = 512): String? {
+        return try {
+            val iconDir = File(context.filesDir, "asset_icons").apply {
+                if (!exists()) mkdirs()
+            }
+            val tempFile = File(context.cacheDir, "tmp_asset_icon_${System.currentTimeMillis()}.img")
+            try {
+                context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    FileOutputStream(tempFile).use { outputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
+                } ?: return null
+
+                if (!tempFile.exists() || tempFile.length() <= 0L) return null
+
+                val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(tempFile.absolutePath, boundsOptions)
+                if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) return null
+
+                var sampleSize = 1
+                val maxSide = maxOf(boundsOptions.outWidth, boundsOptions.outHeight)
+                if (maxSide > maxDimension) {
+                    while (maxSide / sampleSize > maxDimension) {
+                        sampleSize *= 2
+                    }
+                }
+
+                val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = BitmapFactory.decodeFile(tempFile.absolutePath, decodeOptions) ?: return null
+                val oriented = applyExifOrientation(tempFile.absolutePath, decoded)
+
+                val destinationFile = File(
+                    iconDir,
+                    "asset_icon_${System.currentTimeMillis()}_${assetIconSequence.incrementAndGet()}.png"
+                )
+                FileOutputStream(destinationFile).use { output ->
+                    oriented.compress(Bitmap.CompressFormat.PNG, 100, output)
+                }
+                if (!oriented.isRecycled) {
+                    oriented.recycle()
+                }
+                if (destinationFile.exists() && destinationFile.length() > 0L) {
+                    destinationFile.absolutePath
+                } else {
+                    destinationFile.delete()
+                    null
+                }
+            } finally {
+                if (tempFile.exists()) {
+                    tempFile.delete()
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /**
+     * Menghapus berkas logo aset internal saat pengguna menghapus ikon dari koleksi.
+     */
+    fun deleteAssetIcon(path: String?) {
+        if (!path.isNullOrBlank()) {
+            try {
+                val file = File(path)
+                if (file.exists()) {
+                    file.delete()
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    /**
+     * Helper Composable untuk memuat bitmap ikon/logo aset berukuran ringan.
+     */
+    @Composable
+    fun rememberAssetIconBitmap(path: String?): ImageBitmap? = rememberFileBitmap(path, maxDimension = 512)
 }

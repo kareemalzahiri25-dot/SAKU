@@ -39,9 +39,18 @@ object SakuIcons {
 
     // 3. Portofolio & Kelas Aset
     val AssetBank = R.drawable.ic_saku_asset_bank
+    val AssetWallet = R.drawable.ic_saku_asset_wallet
+    val AssetCard = R.drawable.ic_saku_asset_card
     val AssetCash = R.drawable.ic_saku_asset_cash
     val AssetInvest = R.drawable.ic_saku_asset_invest
     val AssetGold = R.drawable.ic_saku_asset_gold
+
+    // Logo Instansi / E-Wallet Bawaan
+    val LogoBri = R.drawable.logo_asset_bri
+    val LogoDana = R.drawable.logo_asset_dana
+    val LogoGopay = R.drawable.logo_asset_gopay
+
+    const val DEFAULT_ASSET_ICON_KEY = "bank"
 
     // 4. Pemindai Struk & AI Intelligence
     val ScanOcr = R.drawable.ic_saku_scan_ocr
@@ -113,7 +122,99 @@ object SakuIcons {
             AssetClass.CASH_RESERVE -> AssetGold
         }
     }
+
+    /**
+     * Resolusi Ikon Aset Bawaan berdasarkan iconKey pilihan pengguna.
+     */
+    @DrawableRes
+    fun assetPresetRes(iconKey: String?): Int {
+        return SAKU_ASSET_ICON_OPTIONS.find { it.key == iconKey }?.iconRes ?: AssetBank
+    }
+
+    /**
+     * Resolusi Logo Brand Instansi/E-Wallet bawaan jika iconKey merujuk ke salah satu logo siap pakai.
+     */
+    @DrawableRes
+    fun assetBrandLogoResOrNull(iconKey: String?): Int? {
+        return SAKU_ASSET_BRAND_LOGOS.find { it.key == iconKey }?.logoRes
+    }
 }
+
+/**
+ * Pilihan Logo Bank & E-Wallet Bawaan untuk Aset.
+ */
+data class SakuAssetBrandLogoOption(
+    val key: String,
+    val label: String,
+    @get:DrawableRes val logoRes: Int
+)
+
+val SAKU_ASSET_BRAND_LOGOS = listOf(
+    SakuAssetBrandLogoOption(
+        key = "bri",
+        label = "BRI",
+        logoRes = SakuIcons.LogoBri
+    ),
+    SakuAssetBrandLogoOption(
+        key = "dana",
+        label = "DANA",
+        logoRes = SakuIcons.LogoDana
+    ),
+    SakuAssetBrandLogoOption(
+        key = "gopay",
+        label = "GoPay",
+        logoRes = SakuIcons.LogoGopay
+    )
+)
+
+/**
+ * Pilihan Ikon Vektor Bawaan untuk Aset ketika pengguna tidak memakai gambar logo.
+ */
+data class SakuAssetIconOption(
+    val key: String,
+    val labelId: String,
+    val labelEn: String,
+    @get:DrawableRes val iconRes: Int
+)
+
+val SAKU_ASSET_ICON_OPTIONS = listOf(
+    SakuAssetIconOption(
+        key = "bank",
+        labelId = "Bank",
+        labelEn = "Bank",
+        iconRes = SakuIcons.AssetBank
+    ),
+    SakuAssetIconOption(
+        key = "wallet",
+        labelId = "E-Wallet",
+        labelEn = "E-Wallet",
+        iconRes = SakuIcons.AssetWallet
+    ),
+    SakuAssetIconOption(
+        key = "card",
+        labelId = "Kartu",
+        labelEn = "Card",
+        iconRes = SakuIcons.AssetCard
+    ),
+    SakuAssetIconOption(
+        key = "cash",
+        labelId = "Tunai",
+        labelEn = "Cash",
+        iconRes = SakuIcons.AssetCash
+    ),
+    SakuAssetIconOption(
+        key = "invest",
+        labelId = "Investasi",
+        labelEn = "Invest",
+        iconRes = SakuIcons.AssetInvest
+    ),
+    SakuAssetIconOption(
+        key = "gold",
+        labelId = "Emas",
+        labelEn = "Gold",
+        iconRes = SakuIcons.AssetGold
+    )
+)
 
 /**
  * Model Pilihan Ikon Manual untuk Form Pembuat Kantong Baru

@@ -2,15 +2,18 @@ package com.saku.app.data.seed
 
 import androidx.compose.ui.graphics.Color
 import com.saku.app.data.AssetClass
+import com.saku.app.data.AssetDeduction
 import com.saku.app.data.AssetItem
 import com.saku.app.data.CategoryType
 import com.saku.app.data.PocketCategory
 import com.saku.app.data.PocketDetailItem
+import com.saku.app.data.PocketFundingSource
 import com.saku.app.data.TransactionItem
 import com.saku.app.data.assetClassColors
 import com.saku.app.data.categoryLabelId
 import com.saku.app.data.computePocketStatus
 import com.saku.app.data.computeSharePercentages
+import com.saku.app.data.distributeSpentAcrossSources
 import com.saku.app.ui.theme.SakuAmber
 import com.saku.app.ui.theme.SakuAmberBg
 import com.saku.app.ui.theme.SakuBlue
@@ -66,7 +69,8 @@ object SakuDummyDataFactory {
         val categoryType: CategoryType,
         val iconRes: Int,
         val alertEnabled: Boolean,
-        val resetCycle: String
+        val resetCycle: String,
+        val fundingSources: List<PocketFundingSource>
     )
 
     private data class CurrentTxSpec(
@@ -108,7 +112,7 @@ object SakuDummyDataFactory {
                 amount = 8_500_000L,
                 isExpense = false,
                 categoryType = CategoryType.INCOME,
-                pocketName = "Kas Likuid",
+                pocketName = "",
                 assetId = ASSET_BCA_ID,
                 method = "Transfer Bank",
                 notes = "Gaji bulanan bersih masuk ke rekening utama BCA"
@@ -142,7 +146,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.TRANSPORT,
                 pocketName = "Transportasi",
-                assetId = ASSET_BCA_ID,
+                assetId = ASSET_EWALLET_ID,
                 method = "OCR Lokal (ML Kit)",
                 notes = "Isi BBM full tank dan top up saldo kartu e-toll"
             ),
@@ -153,7 +157,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.FOOD,
                 pocketName = "Kebutuhan Pokok",
-                assetId = ASSET_GOLD_ID,
+                assetId = ASSET_BCA_ID,
                 method = "Input Manual",
                 notes = "Belanja mingguan bahan segar: ayam, ikan, sayur mayur, dan buah"
             ),
@@ -164,7 +168,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.ENTERTAINMENT,
                 pocketName = "Keinginan & Hiburan",
-                assetId = ASSET_BCA_ID,
+                assetId = ASSET_EWALLET_ID,
                 method = "Input Manual",
                 notes = "Tagihan bulanan platform video streaming dan musik"
             ),
@@ -186,7 +190,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.GENERAL,
                 pocketName = "Dana Darurat",
-                assetId = ASSET_EWALLET_ID,
+                assetId = ASSET_RDPU_ID,
                 method = "OCR Lokal (ML Kit)",
                 notes = "Pembelian multivitamin, perlengkapan P3K, dan obat cadangan"
             ),
@@ -197,7 +201,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.ENTERTAINMENT,
                 pocketName = "Keinginan & Hiburan",
-                assetId = ASSET_EWALLET_ID,
+                assetId = ASSET_BCA_ID,
                 method = "Input Manual",
                 notes = "Tiket bioskop dua orang beserta popcorn caramel"
             ),
@@ -208,7 +212,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.TRANSPORT,
                 pocketName = "Transportasi",
-                assetId = ASSET_GOLD_ID,
+                assetId = ASSET_EWALLET_ID,
                 method = "Input Manual",
                 notes = "Perawatan berkala kendaraan harian"
             ),
@@ -218,7 +222,7 @@ object SakuDummyDataFactory {
                 amount = 1_250_000L,
                 isExpense = false,
                 categoryType = CategoryType.INCOME,
-                pocketName = "Tabungan Masa Depan",
+                pocketName = "",
                 assetId = ASSET_EWALLET_ID,
                 method = "Input Manual",
                 notes = "Pembayaran termin akhir proyek freelance desain aplikasi"
@@ -241,7 +245,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.FOOD,
                 pocketName = "Kebutuhan Pokok",
-                assetId = ASSET_EWALLET_ID,
+                assetId = ASSET_BCA_ID,
                 method = "OCR Lokal (ML Kit)",
                 notes = "Paket makan siang ayam bakar dan dua es kopi susu gula aren",
                 receiptImagePath = cafeReceiptPath
@@ -253,7 +257,7 @@ object SakuDummyDataFactory {
                 isExpense = true,
                 categoryType = CategoryType.ENTERTAINMENT,
                 pocketName = "Keinginan & Hiburan",
-                assetId = ASSET_EWALLET_ID,
+                assetId = ASSET_BCA_ID,
                 method = "Gemini Vision AI",
                 notes = "Ngopi sore dan dessert bersama rekan kerja"
             ),
@@ -325,15 +329,16 @@ object SakuDummyDataFactory {
             val badgeText: String,
             val assetClass: AssetClass,
             val isLiquid: Boolean,
-            val includeInBalance: Boolean
+            val includeInBalance: Boolean,
+            val iconKey: String
         )
 
         val specs = listOf(
-            AssetSeedSpec(ASSET_BCA_ID, "BCA Tahapan Utama", "Bank Central Asia • •••• 4821", 12_450_000L, "Kas Likuid", AssetClass.CASH, isLiquid = true, includeInBalance = true),
-            AssetSeedSpec(ASSET_EWALLET_ID, "GoPay & QRIS Harian", "Dompet Digital • 0812-••••-9034", 1_850_000L, "0% (Kas)", AssetClass.CASH, isLiquid = true, includeInBalance = true),
-            AssetSeedSpec(ASSET_RDPU_ID, "Bibit Reksadana Pasar Uang", "Sucorinvest Money Market", 15_000_000L, "Bunga ~5%", AssetClass.EMERGENCY, isLiquid = true, includeInBalance = false),
-            AssetSeedSpec(ASSET_INVEST_ID, "Portofolio Saham & Obligasi", "BBCA, BMRI & SBN ORI", 18_500_000L, "+11.2% Untung", AssetClass.INVESTMENT, isLiquid = false, includeInBalance = false),
-            AssetSeedSpec(ASSET_GOLD_ID, "Emas Antam & Kas Tunai", "Pegadaian Digital & Dompet", 6_200_000L, "Tunai Aman", AssetClass.CASH_RESERVE, isLiquid = true, includeInBalance = true)
+            AssetSeedSpec(ASSET_BCA_ID, "BCA Tahapan Utama", "Bank Central Asia • •••• 4821", 12_450_000L, "Kas Likuid", AssetClass.CASH, isLiquid = true, includeInBalance = true, iconKey = "bank"),
+            AssetSeedSpec(ASSET_EWALLET_ID, "GoPay & QRIS Harian", "Dompet Digital • 0812-••••-9034", 1_850_000L, "0% (Kas)", AssetClass.CASH, isLiquid = true, includeInBalance = true, iconKey = "gopay"),
+            AssetSeedSpec(ASSET_RDPU_ID, "Bibit Reksadana Pasar Uang", "Sucorinvest Money Market", 15_000_000L, "Bunga ~5%", AssetClass.EMERGENCY, isLiquid = true, includeInBalance = false, iconKey = "invest"),
+            AssetSeedSpec(ASSET_INVEST_ID, "Portofolio Saham & Obligasi", "BBCA, BMRI & SBN ORI", 18_500_000L, "+11.2% Untung", AssetClass.INVESTMENT, isLiquid = false, includeInBalance = false, iconKey = "invest"),
+            AssetSeedSpec(ASSET_GOLD_ID, "Emas Antam & Kas Tunai", "Pegadaian Digital & Dompet", 6_200_000L, "Tunai Aman", AssetClass.CASH_RESERVE, isLiquid = true, includeInBalance = true, iconKey = "gold")
         )
 
         val shares = computeSharePercentages(specs.map { it.amount })
@@ -352,7 +357,8 @@ object SakuDummyDataFactory {
                 bgColor = bgColor,
                 assetClass = spec.assetClass,
                 isLiquid = spec.isLiquid,
-                includeInBalance = spec.includeInBalance
+                includeInBalance = spec.includeInBalance,
+                iconKey = spec.iconKey
             )
         }
     }
@@ -369,7 +375,11 @@ object SakuDummyDataFactory {
                 categoryType = CategoryType.FOOD,
                 iconRes = SakuIcons.Groceries,
                 alertEnabled = true,
-                resetCycle = "Setiap Tanggal 1 Awal Bulan"
+                resetCycle = "Setiap Tanggal 1 Awal Bulan",
+                fundingSources = listOf(
+                    PocketFundingSource(ASSET_BCA_ID, 2_000_000L),
+                    PocketFundingSource(ASSET_EWALLET_ID, 500_000L)
+                )
             ),
             PocketSeedSpec(
                 id = "dummy_p_transport",
@@ -381,7 +391,10 @@ object SakuDummyDataFactory {
                 categoryType = CategoryType.TRANSPORT,
                 iconRes = SakuIcons.Transport,
                 alertEnabled = true,
-                resetCycle = "Setiap Tanggal 1 Awal Bulan"
+                resetCycle = "Setiap Tanggal 1 Awal Bulan",
+                fundingSources = listOf(
+                    PocketFundingSource(ASSET_EWALLET_ID, 900_000L)
+                )
             ),
             PocketSeedSpec(
                 id = "dummy_p_keinginan",
@@ -393,7 +406,11 @@ object SakuDummyDataFactory {
                 categoryType = CategoryType.ENTERTAINMENT,
                 iconRes = SakuIcons.Entertainment,
                 alertEnabled = true,
-                resetCycle = "Setiap Tanggal 1 Awal Bulan"
+                resetCycle = "Setiap Tanggal 1 Awal Bulan",
+                fundingSources = listOf(
+                    PocketFundingSource(ASSET_EWALLET_ID, 400_000L),
+                    PocketFundingSource(ASSET_BCA_ID, 400_000L)
+                )
             ),
             PocketSeedSpec(
                 id = "dummy_p_tagihan",
@@ -405,7 +422,10 @@ object SakuDummyDataFactory {
                 categoryType = CategoryType.GENERAL,
                 iconRes = SakuIcons.Bills,
                 alertEnabled = true,
-                resetCycle = "Setiap Tanggal 1 Awal Bulan"
+                resetCycle = "Setiap Tanggal 1 Awal Bulan",
+                fundingSources = listOf(
+                    PocketFundingSource(ASSET_BCA_ID, 1_200_000L)
+                )
             ),
             PocketSeedSpec(
                 id = "dummy_p_darurat",
@@ -417,7 +437,10 @@ object SakuDummyDataFactory {
                 categoryType = CategoryType.GENERAL,
                 iconRes = SakuIcons.Health,
                 alertEnabled = true,
-                resetCycle = "Setiap Tanggal 1 Awal Bulan"
+                resetCycle = "Setiap Tanggal 1 Awal Bulan",
+                fundingSources = listOf(
+                    PocketFundingSource(ASSET_RDPU_ID, 1_000_000L)
+                )
             ),
             PocketSeedSpec(
                 id = "dummy_p_tabungan",
@@ -429,16 +452,24 @@ object SakuDummyDataFactory {
                 categoryType = CategoryType.GENERAL,
                 iconRes = SakuIcons.Savings,
                 alertEnabled = false,
-                resetCycle = "Setiap Tanggal 25 (Gajian)"
+                resetCycle = "Setiap Tanggal 25 (Gajian)",
+                fundingSources = listOf(
+                    PocketFundingSource(ASSET_GOLD_ID, 2_000_000L)
+                )
             )
         )
 
         return specs.map { spec ->
-            val spent = currentMonthTxs
+            val pocketTxs = currentMonthTxs
                 .filter { it.isExpense && it.pocketName.equals(spec.name, ignoreCase = true) }
-                .sumOf { abs(it.amount) }
+            val spent = pocketTxs.sumOf { abs(it.amount) }
             val remaining = (spec.limit - spent).coerceAtLeast(0L)
             val (statusText, statusColor, statusBg) = computePocketStatus(spent, spec.limit)
+            val distributedSources = distributeSpentByAssetTransactions(
+                totalSpent = spent,
+                sources = spec.fundingSources,
+                pocketTxs = pocketTxs
+            )
             PocketDetailItem(
                 id = spec.id,
                 name = spec.name,
@@ -454,8 +485,49 @@ object SakuDummyDataFactory {
                 categoryType = spec.categoryType,
                 iconRes = spec.iconRes,
                 alertEnabled = spec.alertEnabled,
-                resetCycle = spec.resetCycle
+                resetCycle = spec.resetCycle,
+                fundingSources = distributedSources,
+                categoryId = spec.category.name,
+                categoryLabel = spec.category.label
             )
+        }
+    }
+
+    private fun distributeSpentByAssetTransactions(
+        totalSpent: Long,
+        sources: List<PocketFundingSource>,
+        pocketTxs: List<TransactionItem>
+    ): List<PocketFundingSource> {
+        if (sources.isEmpty()) return emptyList()
+        val directSpentByAsset = mutableMapOf<String, Long>()
+        pocketTxs.forEach { tx ->
+            if (tx.assetId.isNotBlank()) {
+                directSpentByAsset[tx.assetId] = (directSpentByAsset[tx.assetId] ?: 0L) + abs(tx.amount)
+            }
+        }
+        val spentMap = linkedMapOf<String, Long>()
+        var unattributedSpent = totalSpent.coerceAtLeast(0L)
+        sources.forEach { src ->
+            val alloc = src.allocatedAmount.coerceAtLeast(0L)
+            val direct = directSpentByAsset[src.assetId] ?: 0L
+            val absorbed = minOf(direct, alloc, unattributedSpent)
+            spentMap[src.assetId] = absorbed
+            unattributedSpent -= absorbed
+        }
+        if (unattributedSpent > 0L) {
+            sources.forEach { src ->
+                val alloc = src.allocatedAmount.coerceAtLeast(0L)
+                val already = spentMap[src.assetId] ?: 0L
+                val extra = minOf(unattributedSpent, (alloc - already).coerceAtLeast(0L))
+                if (extra > 0L) {
+                    spentMap[src.assetId] = already + extra
+                    unattributedSpent -= extra
+                }
+            }
+        }
+        return sources.map { src ->
+            val alloc = src.allocatedAmount.coerceAtLeast(0L)
+            src.copy(allocatedAmount = alloc, spentAmount = spentMap[src.assetId] ?: 0L)
         }
     }
 
@@ -696,7 +768,13 @@ object SakuDummyDataFactory {
             notes = notes,
             timestampMillis = timestampMillis,
             assetId = assetId,
-            receiptImagePath = receiptImagePath
+            receiptImagePath = receiptImagePath,
+            isDirectAssetExpense = isExpense && pocketName.isBlank(),
+            assetDeductions = if (assetId.isNotBlank() && abs(amount) > 0L) {
+                listOf(AssetDeduction(assetId, abs(amount)))
+            } else {
+                emptyList()
+            }
         )
     }
 
