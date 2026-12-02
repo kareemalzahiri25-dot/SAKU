@@ -17,6 +17,43 @@ object SakuDateUtils {
         "July", "August", "September", "October", "November", "December"
     )
 
+    private val weekdayFullId = listOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
+    private val weekdayFullEn = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    private val weekdayShortId = listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+    private val weekdayShortEn = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+    fun monthShortNames(isEn: Boolean): List<String> = if (isEn) monthShortEn else monthShortId
+
+    fun monthFullNames(isEn: Boolean): List<String> = if (isEn) monthFullEn else monthFullId
+
+    fun weekdayShortNamesMonStart(isEn: Boolean): List<String> = if (isEn) weekdayShortEn else weekdayShortId
+
+    fun dayOfMonthOf(millis: Long): Int {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return cal.get(Calendar.DAY_OF_MONTH)
+    }
+
+    fun daysInMonth(year: Int, month1To12: Int): Int {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, year)
+            set(Calendar.MONTH, (month1To12 - 1).coerceIn(0, 11))
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        return cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+
+    /** Returns 0 for Monday .. 6 for Sunday for the 1st day of [year]/[month1To12]. */
+    fun firstDayOffsetMonStart(year: Int, month1To12: Int): Int {
+        val millis = buildMillis(year, (month1To12 - 1).coerceIn(0, 11), 1, 12, 0)
+        return dayOfWeekMonToSunIndex(millis)
+    }
+
+    fun weekdayNameForDate(year: Int, month1To12: Int, day: Int, isEn: Boolean): String {
+        val millis = buildMillis(year, (month1To12 - 1).coerceIn(0, 11), day, 12, 0)
+        val idx = dayOfWeekMonToSunIndex(millis).coerceIn(0, 6)
+        return if (isEn) weekdayShortEn[idx] else weekdayFullId[idx]
+    }
+
     private val monthLookup: Map<String, Int> = buildMap {
         monthShortId.forEachIndexed { idx, name -> put(name.lowercase(Locale.ROOT), idx) }
         monthShortEn.forEachIndexed { idx, name -> put(name.lowercase(Locale.ROOT), idx) }

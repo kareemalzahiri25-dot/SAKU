@@ -1,7 +1,5 @@
 package com.saku.app.ui.transaction
 
-import android.content.Intent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,9 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -39,7 +35,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -83,13 +77,10 @@ import com.saku.app.ui.common.adaptiveHorizontalPadding
 import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
-import com.saku.app.ui.theme.SakuAmber
-import com.saku.app.ui.theme.SakuAmberBg
 import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.SakuExpenseRed
 import com.saku.app.ui.theme.SakuIcons
 import com.saku.app.ui.theme.sakuColors
-import com.saku.app.util.ImageUtils
 import com.saku.app.util.SakuDateUtils
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -113,35 +104,21 @@ fun TransactionDetailScreen(
     val activeDetail = remember(liveTx, detail) {
         liveTx?.toDetail() ?: detail
     }
-    val activeCategoryType = liveTx?.categoryType ?: when {
-        activeDetail.amount >= 0L -> CategoryType.INCOME
-        activeDetail.category.contains("Makan", ignoreCase = true) -> CategoryType.FOOD
-        activeDetail.category.contains("Transport", ignoreCase = true) -> CategoryType.TRANSPORT
-        activeDetail.category.contains("Hiburan", ignoreCase = true) -> CategoryType.ENTERTAINMENT
-        else -> CategoryType.GENERAL
-    }
-    val isDirectAssetExpense = liveTx?.isDirectAssetExpense ?: activeDetail.isDirectAssetExpense
-    val linkedAssetName = remember(assetsData, activeDetail.assetId, liveTx) {
-        val assetMap = assetsData.assets.associateBy { it.id }
-        val deductions = liveTx?.assetDeductions.orEmpty()
-        if (deductions.size > 1) {
-            deductions.mapNotNull { d ->
-                assetMap[d.assetId]?.name?.let { "$it (${formatRupiah(d.amount)})" }
-            }.joinToString(", ").ifBlank { assetMap[activeDetail.assetId]?.name }
-        } else {
-            val singleId = deductions.firstOrNull()?.assetId ?: activeDetail.assetId
-            assetMap[singleId]?.name
-        }
-    }
-    val receiptBitmap = ImageUtils.rememberFileBitmap(activeDetail.receiptImagePath)
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
 
-    var showReceiptPreview by remember { mutableStateOf(false) }
     var showEditSheet by remember { mutableStateOf(false) }
+
+    val formattedDateTime = remember(activeDetail.date, activeDetail.timestampMillis, isEn) {
+        when {
+            activeDetail.timestampMillis > 0L -> SakuDateUtils.formatTimestamp(activeDetail.timestampMillis, isEn)
+            activeDetail.date.isNotBlank() -> SakuDateUtils.normalizeToDisplayDate(activeDetail.date, isEn)
+            else -> SakuDateUtils.currentFormattedDateTime(isEn)
+        }
+    }
 
     SakuAdaptiveFormScaffold(
         includeImePadding = false,
@@ -158,18 +135,17 @@ fun TransactionDetailScreen(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Top Bar: Back + Title + Share
+            // 1. Top Bar: Back + Dead-center Title
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .height(48.dp)
                     ) {
                         Box(
                             modifier = Modifier
+                                .align(Alignment.CenterStart)
                                 .size(44.dp)
                                 .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
                                 .clip(CircleShape)
@@ -195,51 +171,14 @@ fun TransactionDetailScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 8.dp)
+                                .align(Alignment.Center)
+                                .padding(horizontal = 52.dp)
                         )
-
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .shadow(2.dp, CircleShape, spotColor = sakuColors.cardShadow)
-                                .clip(CircleShape)
-                                .background(sakuColors.surface)
-                                .border(1.dp, sakuColors.border, CircleShape)
-                                .clickable {
-                                    try {
-                                        val sendIntent = Intent().apply {
-                                            action = Intent.ACTION_SEND
-                                            putExtra(
-                                                Intent.EXTRA_TEXT,
-                                                "SAKU ${strings.transactionDetailTitle}:\n${strings.localizeTransactionTitle(activeDetail.title)} (${strings.localizeCategory(activeCategoryType)})\n${strings.transactionAmountLabel}: ${formatRupiah(activeDetail.amount)}\n${strings.detailSourcePocket}: ${strings.localizePocketName(activeDetail.pocket)}\n${strings.detailTime}: ${activeDetail.date}\n${strings.detailMethod}: ${activeDetail.method}\n${strings.detailNotes}: ${activeDetail.notes}"
-                                            )
-                                            type = "text/plain"
-                                        }
-                                        context.startActivity(Intent.createChooser(sendIntent, strings.detailShareBtn))
-                                    } catch (e: Exception) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(
-                                                if (isEn) "Failed to share transaction details"
-                                                else "Gagal membagikan rincian transaksi"
-                                            )
-                                        }
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = SakuIcons.Share),
-                                contentDescription = strings.detailShareBtn,
-                                tint = sakuColors.title,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
             }
 
-            // 2. Receipt Hero Box
+            // 2. Total Amount Hero Card
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     Box(
@@ -255,22 +194,6 @@ fun TransactionDetailScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .background(SakuAmberBg, RoundedCornerShape(16.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = SakuIcons.forCategoryType(activeCategoryType)),
-                                    contentDescription = null,
-                                    tint = SakuAmber,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
                             Text(
                                 text = strings.localizeTransactionTitle(activeDetail.title),
                                 fontSize = 16.sp,
@@ -279,7 +202,16 @@ fun TransactionDetailScreen(
                                 textAlign = TextAlign.Center
                             )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Text(
+                                text = if (isEn) "Total Amount" else "Jumlah Total",
+                                fontSize = 12.sp,
+                                color = sakuColors.textSecondary,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
 
                             AutoFitSingleLineText(
                                 text = if (activeDetail.amount < 0) "-${formatRupiah(abs(activeDetail.amount))}" else "+${formatRupiah(activeDetail.amount)}",
@@ -290,36 +222,12 @@ fun TransactionDetailScreen(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Box(
-                                modifier = Modifier
-                                    .background(if (sakuColors.isDark) Color(0xFF133E2B) else Color(0xFFECFDF5), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        painter = painterResource(id = SakuIcons.Check),
-                                        contentDescription = null,
-                                        tint = SakuEmerald,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = strings.success,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = SakuEmerald
-                                    )
-                                }
-                            }
                         }
                     }
                 }
             }
 
-            // 3. Metadata Key-Value Details Card
+            // 3. Minimal Metadata Card: Tipe Transaksi, Jumlah Total, Tanggal & Waktu, Catatan
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                     Box(
@@ -332,115 +240,30 @@ fun TransactionDetailScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             DetailRow(
-                                if (isEn) "Transaction Type" else "Jenis Transaksi",
-                                if (activeDetail.amount < 0) (if (isEn) "Expense (Debit)" else "Pengeluaran (Debit)") else (if (isEn) "Income (Credit)" else "Pemasukan (Kredit)"),
-                                isHighlightRed = activeDetail.amount < 0
+                                label = if (isEn) "Transaction Type" else "Tipe Transaksi",
+                                value = if (activeDetail.amount < 0) {
+                                    if (isEn) "Expense" else "Pengeluaran"
+                                } else {
+                                    if (isEn) "Income" else "Pemasukan"
+                                },
+                                isHighlightRed = activeDetail.amount < 0,
+                                isHighlightGreen = activeDetail.amount >= 0
                             )
                             DetailDivider()
-                            DetailRow(strings.detailCategory, strings.localizeCategory(activeCategoryType))
-                            if (activeDetail.amount < 0) {
-                                DetailDivider()
-                                if (isDirectAssetExpense || activeDetail.pocket.isBlank()) {
-                                    DetailRow(
-                                        if (isEn) "Expense Source" else "Sumber Pengeluaran",
-                                        if (isEn) "Direct from Asset" else "Langsung dari Aset"
-                                    )
-                                } else {
-                                    DetailRow(strings.detailSourcePocket, strings.localizePocketName(activeDetail.pocket))
-                                }
-                            } else if (activeDetail.pocket.isNotBlank()) {
-                                DetailDivider()
-                                DetailRow(strings.detailSourcePocket, strings.localizePocketName(activeDetail.pocket))
-                            }
-                            if (!linkedAssetName.isNullOrBlank()) {
-                                DetailDivider()
-                                DetailRow(
-                                    if (activeDetail.amount < 0) {
-                                        if (isEn) "Deducted Asset" else "Aset Terpotong"
-                                    } else {
-                                        if (isEn) "Target Asset" else "Akun Aset Tujuan"
-                                    },
-                                    linkedAssetName
-                                )
-                            }
+                            DetailRow(
+                                label = if (isEn) "Total Amount" else "Jumlah Total",
+                                value = formatRupiah(abs(activeDetail.amount))
+                            )
                             DetailDivider()
-                            DetailRow(strings.detailTime, activeDetail.date)
+                            DetailRow(
+                                label = if (isEn) "Date" else "Tanggal",
+                                value = formattedDateTime
+                            )
                             DetailDivider()
-                            DetailRow(strings.detailMethod, activeDetail.method, isHighlightGreen = true)
-                            DetailDivider()
-                            DetailRow(strings.detailNotes, activeDetail.notes)
-                        }
-                    }
-                }
-            }
-
-            // 4. Struk Belanja Terlampir Card (Real receipt preview if saved)
-            item {
-                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(2.dp, RoundedCornerShape(16.dp), spotColor = sakuColors.cardShadow)
-                            .background(sakuColors.surface, RoundedCornerShape(16.dp))
-                            .border(1.dp, sakuColors.border, RoundedCornerShape(16.dp))
-                            .clickable(enabled = receiptBitmap != null) {
-                                showReceiptPreview = true
-                            }
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(sakuColors.pillBg, RoundedCornerShape(10.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Description,
-                                        contentDescription = null,
-                                        tint = sakuColors.pillText,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = if (isEn) "Attached Purchase Receipt" else "Struk Belanja Terlampir",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = sakuColors.textDark
-                                    )
-                                    Text(
-                                        text = if (receiptBitmap != null) {
-                                            if (isEn) "Tap to preview original receipt photo" else "Ketuk untuk melihat foto struk asli"
-                                        } else {
-                                            if (isEn) "No receipt photo attached" else "Tidak ada foto struk terlampir"
-                                        },
-                                        fontSize = 11.sp,
-                                        color = sakuColors.textSecondary
-                                    )
-                                }
-                            }
-
-                            if (receiptBitmap != null) {
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = if (isEn) "View ›" else "Lihat ›",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = SakuEmerald,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            DetailRow(
+                                label = if (isEn) "Notes" else "Catatan",
+                                value = activeDetail.notes.ifBlank { "-" }
+                            )
                         }
                     }
                 }
@@ -514,41 +337,6 @@ fun TransactionDetailScreen(
                 Spacer(modifier = Modifier.height(20.dp))
             }
         }
-    }
-
-    if (showReceiptPreview && receiptBitmap != null) {
-        AlertDialog(
-            onDismissRequest = { showReceiptPreview = false },
-            containerColor = sakuColors.surface,
-            title = {
-                Text(
-                    text = if (isEn) "Original Receipt Photo" else "Foto Struk Belanja",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = sakuColors.title
-                )
-            },
-            text = {
-                Image(
-                    bitmap = receiptBitmap,
-                    contentDescription = activeDetail.title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showReceiptPreview = false }) {
-                    Text(
-                        text = strings.close,
-                        color = sakuColors.title,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        )
     }
 
     if (showEditSheet && liveTx != null) {

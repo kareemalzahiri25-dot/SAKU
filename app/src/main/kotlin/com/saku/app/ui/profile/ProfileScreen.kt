@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,12 +58,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Devices
 import androidx.compose.ui.tooling.preview.Preview
@@ -73,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.saku.app.data.DataRepository
-import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.preference.AppLanguage
@@ -84,22 +79,16 @@ import com.saku.app.security.BiometricHelper
 import com.saku.app.ui.common.AdaptiveCenteredItem
 import com.saku.app.ui.common.SakuAdaptiveMainScaffold
 import com.saku.app.ui.common.adaptiveHorizontalPadding
-import com.saku.app.ui.main.AutoFitSingleLineText
 import com.saku.app.ui.main.SakuBottomNavigation
-import com.saku.app.ui.main.formatRupiah
 import com.saku.app.ui.theme.SAKUTheme
 import com.saku.app.ui.theme.SakuDarkGreen
 import com.saku.app.ui.theme.SakuEmerald
 import com.saku.app.ui.theme.SakuEmeraldLight
-import com.saku.app.ui.theme.SakuExpenseRed
 import com.saku.app.ui.theme.SakuIcons
-import com.saku.app.ui.theme.SakuIncomeGreen
 import com.saku.app.ui.theme.SakuMintLight
 import com.saku.app.ui.theme.sakuColors
 import com.saku.app.util.ImageUtils
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun ProfileScreen(
@@ -113,7 +102,7 @@ fun ProfileScreen(
     onNavigateToBudgetCategories: () -> Unit = {},
     onNavigateToAdd: () -> Unit = {},
     onLogout: () -> Unit = {},
-    dataRepository: DataRepository? = null,
+    @Suppress("UNUSED_PARAMETER") dataRepository: DataRepository? = null,
     showProfileUpdatedNotice: Boolean = false,
     onProfileUpdatedNoticeShown: () -> Unit = {},
     showBalanceSourcesUpdatedNotice: Boolean = false,
@@ -132,12 +121,6 @@ fun ProfileScreen(
     val userEmail by appPreferences.userEmail.collectAsState(initial = "")
     val profileImagePath by appPreferences.profileImagePath.collectAsState(initial = null)
     val avatarBitmap = ImageUtils.rememberProfileBitmap(profileImagePath)
-
-    val isPreview = LocalInspectionMode.current
-    val resolvedRepository = dataRepository ?: remember(context, isPreview) {
-        if (isPreview) DefaultDataRepository() else DefaultDataRepository.getInstance(context)
-    }
-    val dashboardData by resolvedRepository.dashboardData.collectAsState()
 
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
@@ -399,65 +382,6 @@ fun ProfileScreen(
                 }
             }
 
-            // 2b. Opsi 1: Dual Bento Cashflow Cards (Income & Expense)
-            item {
-                AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                    val incomeAmount = abs(dashboardData.totalIncome)
-                    val expenseAmount = abs(dashboardData.totalExpense)
-                    val totalCashflow = incomeAmount + expenseAmount
-                    val incomeShare = if (totalCashflow > 0L) {
-                        (incomeAmount.toFloat() / totalCashflow.toFloat()).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    val expenseVsIncomeRatio = if (incomeAmount > 0L) {
-                        (expenseAmount.toFloat() / incomeAmount.toFloat()).coerceIn(0f, 1f)
-                    } else if (expenseAmount > 0L) {
-                        1f
-                    } else {
-                        0f
-                    }
-                    val incomePercent = (incomeShare * 100f).roundToInt()
-                    val expensePercent = if (incomeAmount > 0L) {
-                        ((expenseAmount.toFloat() / incomeAmount.toFloat()) * 100f).roundToInt()
-                    } else {
-                        0
-                    }
-
-                    val incomeColor = if (sakuColors.isDark) SakuEmeraldLight else SakuIncomeGreen
-                    val incomeBadgeBg = if (sakuColors.isDark) SakuEmerald.copy(alpha = 0.18f) else SakuMintLight
-                    val expenseColor = if (sakuColors.isDark) sakuColors.logoutText else SakuExpenseRed
-                    val expenseBadgeBg = if (sakuColors.isDark) sakuColors.logoutBg else Color(0xFFFEE2E2)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CashflowProfileBentoCard(
-                            label = strings.income,
-                            amountText = "+${formatRupiah(incomeAmount)}",
-                            captionText = if (isEn) "$incomePercent% of cashflow" else "$incomePercent% arus kas",
-                            progress = incomeShare,
-                            iconRes = SakuIcons.ArrowInflow,
-                            accentColor = incomeColor,
-                            badgeBg = incomeBadgeBg,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        CashflowProfileBentoCard(
-                            label = strings.expense,
-                            amountText = "-${formatRupiah(expenseAmount)}",
-                            captionText = if (isEn) "$expensePercent% of income" else "$expensePercent% dari masuk",
-                            progress = expenseVsIncomeRatio,
-                            iconRes = SakuIcons.ArrowOutflow,
-                            accentColor = expenseColor,
-                            badgeBg = expenseBadgeBg,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
             // 3. Group 1: Account & Financial
             item {
                 AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
@@ -704,93 +628,6 @@ private fun ProfileConfirmDialog(
             }
         }
     )
-}
-
-@Composable
-private fun CashflowProfileBentoCard(
-    label: String,
-    amountText: String,
-    captionText: String,
-    progress: Float,
-    @DrawableRes iconRes: Int,
-    accentColor: Color,
-    badgeBg: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .shadow(2.dp, RoundedCornerShape(18.dp), spotColor = sakuColors.cardShadow)
-            .clip(RoundedCornerShape(18.dp))
-            .background(sakuColors.surface, RoundedCornerShape(18.dp))
-            .border(1.dp, sakuColors.border, RoundedCornerShape(18.dp))
-            .semantics(mergeDescendants = true) {}
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-            Text(
-                text = label,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = sakuColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        AutoFitSingleLineText(
-            text = amountText,
-            color = accentColor,
-            maxFontSize = 17.sp,
-            minFontSize = 11.5.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Start,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(sakuColors.trackBg)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress.coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(accentColor)
-                )
-            }
-            Text(
-                text = captionText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = sakuColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
 }
 
 @Composable

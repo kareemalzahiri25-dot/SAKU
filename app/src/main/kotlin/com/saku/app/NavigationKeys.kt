@@ -19,7 +19,10 @@ data object AddAsset : NavKey
 data class AddTransaction(val initialTab: Int = 0) : NavKey
 
 @Serializable
-data object Reports : NavKey
+data class Reports(val initialTab: Int = 0) : NavKey
+
+@Serializable
+data object TransactionHistory : NavKey
 
 @Serializable
 data class TransactionDetail(

@@ -15,6 +15,7 @@ import com.saku.app.data.PocketCategory
 object SakuIcons {
     // 1. Navigasi & Struktur Inti
     val Home = R.drawable.ic_saku_nav_home
+    val History = R.drawable.ic_saku_nav_history
     val Pockets = R.drawable.ic_saku_nav_pockets
     val Reports = R.drawable.ic_saku_nav_reports
     val Profile = R.drawable.ic_saku_nav_profile

@@ -69,7 +69,7 @@ class AddTransactionScreenTest {
         composeTestRule.onNodeWithText("Tambah Transaksi").assertExists()
         composeTestRule.onNodeWithText("Reset").assertExists()
         composeTestRule.onNodeWithContentDescription("Tutup").assertDoesNotExist()
-        composeTestRule.onNodeWithText("Beranda").assertExists()
+        composeTestRule.onNodeWithText("Riwayat").assertExists()
         composeTestRule.onNodeWithText("Kantong").assertExists()
         composeTestRule.onNodeWithText("Laporan").assertExists()
         composeTestRule.onNodeWithText("Profil").assertExists()
@@ -95,7 +95,7 @@ class AddTransactionScreenTest {
         composeTestRule.onNodeWithText("Keinginan & Hiburan").assertDoesNotExist()
         composeTestRule.onNodeWithText("Simpan Transaksi").assertDoesNotExist()
 
-        composeTestRule.onNodeWithText("Beranda").performClick()
+        composeTestRule.onNodeWithText("Riwayat").performClick()
         assertTrue(navigatedHome)
 
         composeTestRule.onNodeWithText("Laporan").performClick()

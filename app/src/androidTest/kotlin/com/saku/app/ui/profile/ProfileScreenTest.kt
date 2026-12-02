@@ -3,7 +3,6 @@ package com.saku.app.ui.profile
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -102,8 +101,8 @@ class ProfileScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithText("Pemasukan").assertHasNoClickAction()
-        composeTestRule.onNodeWithText("Pengeluaran").assertHasNoClickAction()
+        composeTestRule.onNodeWithText("Pemasukan").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Pengeluaran").assertDoesNotExist()
 
         composeTestRule.onNodeWithText("Sumber Saldo").performScrollTo()
         composeTestRule.onNodeWithText("Sumber Saldo").performClick()

@@ -300,7 +300,7 @@ val IndonesianStrings = AppStrings(
     success = "Berhasil",
 
     // Bottom Navigation
-    navHome = "Beranda",
+    navHome = "Riwayat",
     navPocket = "Kantong",
     navAdd = "Tambah",
     navReport = "Laporan",
@@ -582,7 +582,7 @@ val EnglishStrings = AppStrings(
     success = "Success",
 
     // Bottom Navigation
-    navHome = "Home",
+    navHome = "History",
     navPocket = "Pockets",
     navAdd = "Add",
     navReport = "Reports",
@@ -965,3 +965,36 @@ private val EnglishReportsUiStrings = ReportsUiStrings(
 
 val AppStrings.reportsUi: ReportsUiStrings
     get() = if (this === EnglishStrings) EnglishReportsUiStrings else IndonesianReportsUiStrings
+
+data class HomeLedgerUiStrings(
+    val moneyManagerTitle: String,
+    val ledgerBalance: String,
+    val searchTransactionsPlaceholder: String,
+    val quickMenuTitle: String,
+    val calendarFilterHint: String,
+    val showAllDays: String,
+    val toggleVisibilityLabel: String
+)
+
+private val IndonesianHomeLedgerUiStrings = HomeLedgerUiStrings(
+    moneyManagerTitle = "Pengelola Keuangan",
+    ledgerBalance = "Saldo",
+    searchTransactionsPlaceholder = "Cari transaksi atau kantong...",
+    quickMenuTitle = "Menu Cepat SAKU",
+    calendarFilterHint = "Ketuk tanggal untuk melihat transaksi harian",
+    showAllDays = "Semua Hari",
+    toggleVisibilityLabel = "Sembunyikan / Tampilkan Nominal"
+)
+
+private val EnglishHomeLedgerUiStrings = HomeLedgerUiStrings(
+    moneyManagerTitle = "Money Manager",
+    ledgerBalance = "Balance",
+    searchTransactionsPlaceholder = "Search transactions or pockets...",
+    quickMenuTitle = "SAKU Quick Menu",
+    calendarFilterHint = "Tap a date to inspect daily transactions",
+    showAllDays = "All Days",
+    toggleVisibilityLabel = "Hide / Show Amounts"
+)
+
+val AppStrings.homeLedgerUi: HomeLedgerUiStrings
+    get() = if (this === EnglishStrings) EnglishHomeLedgerUiStrings else IndonesianHomeLedgerUiStrings

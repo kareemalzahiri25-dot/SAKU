@@ -357,7 +357,7 @@ fun SakuNavigationRail(
 
                 RailNavItem(
                     label = strings.navHome,
-                    iconRes = SakuIcons.Home,
+                    iconRes = SakuIcons.History,
                     isSelected = selectedTab == 0,
                     onClick = { onTabSelected(0) }
                 )

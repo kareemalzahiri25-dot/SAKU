@@ -26,6 +26,7 @@ import com.saku.app.ui.profile.ProfileScreen
 import com.saku.app.ui.reports.ReportsScreen
 import com.saku.app.ui.transaction.AddTransactionScreen
 import com.saku.app.ui.transaction.TransactionDetailScreen
+import com.saku.app.ui.transaction.TransactionHistoryScreen
 
 @Composable
 fun MainNavigation(initialRoute: NavKey = Main) {
@@ -43,21 +44,12 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                     MainScreen(onItemClick = { navKey -> backStack.add(navKey) })
                 }
 
-                // 2. Page Kantong & Page Aset (Frames 380 & 469)
+                // 2. Page Kantong Saya (Frame 380)
                 entry<PocketsAndAssets> { key ->
                     PocketsAndAssetsScreen(
                         initialTab = key.initialTab,
                         onNavigateToCreatePocket = {
-                            if (backStack.lastOrNull() is PocketsAndAssets) {
-                                backStack[backStack.lastIndex] = PocketsAndAssets(initialTab = 0)
-                            }
                             backStack.add(CreatePocket)
-                        },
-                        onNavigateToAddAsset = {
-                            if (backStack.lastOrNull() is PocketsAndAssets) {
-                                backStack[backStack.lastIndex] = PocketsAndAssets(initialTab = 1)
-                            }
-                            backStack.add(AddAsset)
                         },
                         onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
                         onNavigateToHome = {
@@ -66,7 +58,7 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         },
                         onNavigateToReports = {
                             backStack.clear()
-                            backStack.add(Reports)
+                            backStack.add(Reports(initialTab = 0))
                         },
                         onNavigateToProfile = {
                             backStack.clear()
@@ -113,7 +105,7 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         },
                         onNavigateToReports = {
                             backStack.clear()
-                            backStack.add(Reports)
+                            backStack.add(Reports(initialTab = 0))
                         },
                         onNavigateToProfile = {
                             backStack.clear()
@@ -125,9 +117,10 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                     )
                 }
 
-                // 6. Page Laporan & Statistik (Frame 952)
-                entry<Reports> {
+                // 6. Page Laporan (Statistik Bulanan & Aset Saya)
+                entry<Reports> { key ->
                     ReportsScreen(
+                        initialTab = key.initialTab,
                         onNavigateToHome = {
                             backStack.clear()
                             backStack.add(Main)
@@ -141,6 +134,26 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                             backStack.add(Profile)
                         },
                         onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
+                        onNavigateToAddAsset = {
+                            if (backStack.lastOrNull() is Reports) {
+                                backStack[backStack.lastIndex] = Reports(initialTab = 1)
+                            }
+                            backStack.add(AddAsset)
+                        },
+                        onTransactionClick = { detail ->
+                            backStack.add(detail)
+                        }
+                    )
+                }
+
+                // 6b. Page Riwayat Transaksi Lengkap (dari Lihat Semua di Beranda)
+                entry<TransactionHistory> {
+                    TransactionHistoryScreen(
+                        onNavigateBack = {
+                            if (backStack.lastOrNull() == TransactionHistory) {
+                                backStack.removeLastOrNull()
+                            }
+                        },
                         onTransactionClick = { detail ->
                             backStack.add(detail)
                         }
@@ -168,7 +181,7 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         },
                         onNavigateToReports = {
                             backStack.clear()
-                            backStack.add(Reports)
+                            backStack.add(Reports(initialTab = 0))
                         },
                         onNavigateToEditProfile = { backStack.add(EditProfile) },
                         onNavigateToGeminiApi = { backStack.add(GeminiApiConfig) },

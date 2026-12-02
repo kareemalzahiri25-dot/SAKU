@@ -3,9 +3,7 @@ package com.saku.app.data.seed
 import com.saku.app.data.AssetClass
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.PocketCategory
-import com.saku.app.ui.reports.buildMonthlyChartBars
-import com.saku.app.ui.reports.buildWeeklyChartBars
-import com.saku.app.ui.reports.buildYearlyChartBars
+import com.saku.app.ui.reports.buildMonthlyCashflowStats
 import com.saku.app.util.SakuDateUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -91,19 +89,12 @@ class SakuDummyDataFactoryTest {
         assertEquals("/tmp/receipt_supermarket.jpg", supermarketTx.receiptImagePath)
         assertEquals("/tmp/receipt_cafe.jpg", cafeTx.receiptImagePath)
 
-        // Cek grafik Laporan: 6 bulan terakhir, Q1-Q4 2026, dan minggu aktif Dec 2026 semuanya terisi
-        val monthlyBars = buildMonthlyChartBars(dataset.transactions, 2026, 12, isEn = false)
-        assertEquals(6, monthlyBars.size)
-        assertTrue(monthlyBars.all { it.third > 0L })
-
-        val yearlyBars = buildYearlyChartBars(dataset.transactions, 2026, isEn = false)
-        assertEquals(4, yearlyBars.size)
-        assertTrue(yearlyBars.all { it.third > 0L })
-
-        val weeksDec = SakuDateUtils.weeksInMonth(2026, 12, isEn = false)
-        val activeWeekIdx = SakuDateUtils.defaultWeekIndexForMonth(weeksDec, nowMillis)
-        val weeklyBars = buildWeeklyChartBars(dataset.transactions, weeksDec[activeWeekIdx], isEn = false)
-        assertTrue(weeklyBars.sumOf { it.third } > 0L)
+        // Cek statistik bulanan Laporan: Desember 2026
+        val decStats = buildMonthlyCashflowStats(dataset.transactions, 2026, 12)
+        assertEquals(9_750_000L, decStats.totalIncome)
+        assertEquals(4_190_000L, decStats.totalExpense)
+        assertEquals(5_560_000L, decStats.netCashflow)
+        assertEquals(15, decStats.totalCount)
     }
 
     @Test
@@ -111,17 +102,16 @@ class SakuDummyDataFactoryTest {
         val midNov = millisAt(2026, 11, 18, 14, 30)
         val novDataset = SakuDummyDataFactory.create(nowMillis = midNov)
         assertTrue(novDataset.transactions.all { it.timestampMillis <= midNov })
-        val novCurrentTxs = novDataset.transactions.filter {
-            SakuDateUtils.isInYearMonth(it.timestampMillis, 2026, 11)
-        }
-        assertEquals(4_190_000L, novCurrentTxs.filter { it.isExpense }.sumOf { abs(it.amount) })
+        val novStats = buildMonthlyCashflowStats(novDataset.transactions, 2026, 11)
+        assertEquals(9_750_000L, novStats.totalIncome)
+        assertEquals(4_190_000L, novStats.totalExpense)
 
         val janMillis = millisAt(2026, 1, 15, 10, 0)
         val janDataset = SakuDummyDataFactory.create(nowMillis = janMillis)
         assertTrue(janDataset.transactions.all { it.timestampMillis <= janMillis })
-        val janMonthlyBars = buildMonthlyChartBars(janDataset.transactions, 2026, 1, isEn = false)
-        assertEquals(6, janMonthlyBars.size)
-        assertTrue(janMonthlyBars.all { it.third > 0L })
+        val janStats = buildMonthlyCashflowStats(janDataset.transactions, 2026, 1)
+        assertEquals(4_190_000L, janStats.totalExpense)
+        assertTrue(janStats.totalIncome > 0L)
     }
 
     @Test

@@ -10,7 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.saku.app.MainNavigation
-import com.saku.app.PocketsAndAssets
+import com.saku.app.Reports
 import com.saku.app.data.AssetClass
 import com.saku.app.data.DefaultDataRepository
 import com.saku.app.data.localization.IndonesianStrings
@@ -94,7 +94,7 @@ class AddAssetScreenTest {
         composeTestRule.setContent {
             CompositionLocalProvider(LocalAppStrings provides IndonesianStrings) {
                 SAKUTheme {
-                    MainNavigation(initialRoute = PocketsAndAssets(initialTab = 0))
+                    MainNavigation(initialRoute = Reports(initialTab = 0))
                 }
             }
         }
