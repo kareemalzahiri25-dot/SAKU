@@ -39,6 +39,16 @@ enum class AppLanguage(val code: String, val displayName: String) {
     }
 }
 
+enum class HomeBalanceMode(val code: String) {
+    MONTHLY("bulanan"),
+    TOTAL("total");
+
+    companion object {
+        fun fromCode(code: String?): HomeBalanceMode =
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: MONTHLY
+    }
+}
+
 class AppPreferences private constructor(context: Context) {
 
     private val prefs: SharedPreferences =
@@ -136,6 +146,26 @@ class AppPreferences private constructor(context: Context) {
         }
     )
     val budgetCategories: StateFlow<List<BudgetCategoryItem>> = _budgetCategories.asStateFlow()
+
+    private val _homeBalanceVisible = MutableStateFlow(
+        prefs.getBoolean(KEY_HOME_BALANCE_VISIBLE, true)
+    )
+    val homeBalanceVisible: StateFlow<Boolean> = _homeBalanceVisible.asStateFlow()
+
+    private val _homeBalanceMode = MutableStateFlow(
+        HomeBalanceMode.fromCode(prefs.getString(KEY_HOME_BALANCE_MODE, HomeBalanceMode.MONTHLY.code))
+    )
+    val homeBalanceMode: StateFlow<HomeBalanceMode> = _homeBalanceMode.asStateFlow()
+
+    private val _hideHomeTotalAmount = MutableStateFlow(
+        prefs.getBoolean(KEY_HIDE_HOME_TOTAL_AMOUNT, false)
+    )
+    val hideHomeTotalAmount: StateFlow<Boolean> = _hideHomeTotalAmount.asStateFlow()
+
+    private val _monthlyTotalBudgetOverride = MutableStateFlow<Long?>(
+        prefs.getLong(KEY_MONTHLY_BUDGET_OVERRIDE, -1L).takeIf { it >= 0L }
+    )
+    val monthlyTotalBudgetOverride: StateFlow<Long?> = _monthlyTotalBudgetOverride.asStateFlow()
 
     private inline fun commitEdit(block: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).commit()
@@ -396,6 +426,33 @@ class AppPreferences private constructor(context: Context) {
         persistBudgetCategories(defaults)
     }
 
+    fun setHomeBalanceVisible(visible: Boolean) {
+        _homeBalanceVisible.value = visible
+        commitEdit { putBoolean(KEY_HOME_BALANCE_VISIBLE, visible) }
+    }
+
+    fun setHomeBalanceMode(mode: HomeBalanceMode) {
+        _homeBalanceMode.value = mode
+        commitEdit { putString(KEY_HOME_BALANCE_MODE, mode.code) }
+    }
+
+    fun setHideHomeTotalAmount(hide: Boolean) {
+        _hideHomeTotalAmount.value = hide
+        commitEdit { putBoolean(KEY_HIDE_HOME_TOTAL_AMOUNT, hide) }
+    }
+
+    fun setMonthlyTotalBudgetOverride(limit: Long?) {
+        val sanitized = limit?.coerceAtLeast(0L)
+        _monthlyTotalBudgetOverride.value = sanitized
+        commitEdit {
+            if (sanitized == null) {
+                remove(KEY_MONTHLY_BUDGET_OVERRIDE)
+            } else {
+                putLong(KEY_MONTHLY_BUDGET_OVERRIDE, sanitized)
+            }
+        }
+    }
+
     private fun persistBudgetCategories(categories: List<BudgetCategoryItem>) {
         commitEdit {
             putString(KEY_BUDGET_CATEGORIES, encodeBudgetCategories(categories))
@@ -422,6 +479,10 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_CUSTOM_ASSET_ICONS = "key_custom_asset_icons"
         private const val KEY_BRAND_ASSET_LOGOS = "key_brand_asset_logos"
         private const val KEY_BUDGET_CATEGORIES = "key_budget_categories"
+        private const val KEY_HOME_BALANCE_VISIBLE = "key_home_balance_visible"
+        private const val KEY_HOME_BALANCE_MODE = "key_home_balance_mode"
+        private const val KEY_HIDE_HOME_TOTAL_AMOUNT = "key_hide_home_total_amount"
+        private const val KEY_MONTHLY_BUDGET_OVERRIDE = "key_monthly_budget_override"
         private const val LEGACY_DUMMY_KEY = "AIzaSyD-a89XkL9102mNqZw53x9Q"
 
         val DEFAULT_BRAND_ASSET_LOGOS = listOf(

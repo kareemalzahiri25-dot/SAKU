@@ -93,6 +93,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ProfileScreen(
     onNavigateToHome: () -> Unit = {},
+    onNavigateToCharts: () -> Unit = {},
     onNavigateToPockets: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToEditProfile: () -> Unit = {},
@@ -238,7 +239,7 @@ fun ProfileScreen(
         onTabSelected = { tab ->
             when (tab) {
                 0 -> onNavigateToHome()
-                1 -> onNavigateToPockets()
+                1 -> onNavigateToCharts()
                 2 -> onNavigateToReports()
                 3 -> { /* already here */ }
             }

@@ -7,6 +7,18 @@ import kotlinx.serialization.Serializable
 data object Main : NavKey
 
 @Serializable
+data object Charts : NavKey
+
+@Serializable
+data class CategoryChartDetail(
+    val categoryKey: String,
+    val categoryTitle: String,
+    val isExpense: Boolean,
+    val rangeStartMillis: Long,
+    val rangeEndMillis: Long
+) : NavKey
+
+@Serializable
 data class PocketsAndAssets(val initialTab: Int = 0) : NavKey
 
 @Serializable
@@ -20,6 +32,18 @@ data class AddTransaction(val initialTab: Int = 0) : NavKey
 
 @Serializable
 data class Reports(val initialTab: Int = 0) : NavKey
+
+@Serializable
+data object MonthlyStatistics : NavKey
+
+@Serializable
+data object HomeDisplaySettings : NavKey
+
+@Serializable
+data object BudgetAnalysis : NavKey
+
+@Serializable
+data object BudgetSettings : NavKey
 
 @Serializable
 data object TransactionHistory : NavKey

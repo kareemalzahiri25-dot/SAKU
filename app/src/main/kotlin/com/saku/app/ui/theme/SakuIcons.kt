@@ -16,12 +16,15 @@ object SakuIcons {
     // 1. Navigasi & Struktur Inti
     val Home = R.drawable.ic_saku_nav_home
     val History = R.drawable.ic_saku_nav_history
+    val Charts = R.drawable.ic_saku_nav_charts
     val Pockets = R.drawable.ic_saku_nav_pockets
     val Reports = R.drawable.ic_saku_nav_reports
     val Profile = R.drawable.ic_saku_nav_profile
     val Add = R.drawable.ic_saku_action_add
     val Back = R.drawable.ic_saku_nav_back
     val Close = R.drawable.ic_saku_action_close
+    val Calendar = R.drawable.ic_saku_calendar
+    val EmptyReceipt = R.drawable.ic_saku_empty_receipt
     val ChevronRight = R.drawable.ic_saku_chevron_right
     val ChevronLeft = R.drawable.ic_saku_chevron_left
     val LinkExt = R.drawable.ic_saku_nav_link_ext

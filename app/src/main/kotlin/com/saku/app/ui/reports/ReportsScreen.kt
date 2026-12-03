@@ -145,7 +145,10 @@ internal fun buildMonthlyCashflowStats(
 fun ReportsScreen(
     initialTab: Int = 0,
     onNavigateToHome: () -> Unit = {},
+    onNavigateToCharts: () -> Unit = {},
     onNavigateToPockets: () -> Unit = {},
+    onNavigateToMonthlyStatistics: () -> Unit = {},
+    onNavigateToBudgetAnalysis: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     onNavigateToAdd: () -> Unit = {},
     onNavigateToAddAsset: () -> Unit = {},
@@ -197,6 +200,11 @@ fun ReportsScreen(
     val allTransactions by resolvedRepository.allTransactions.collectAsState()
     val pocketsData by resolvedRepository.pocketsData.collectAsState()
     val assetsData by resolvedRepository.assetsData.collectAsState()
+    val budgetOverride by (resolvedPreferences?.monthlyTotalBudgetOverride?.collectAsState()
+        ?: remember { mutableStateOf<Long?>(null) })
+    val effectiveTotalBudget = remember(pocketsData.pockets, budgetOverride) {
+        resolveEffectiveMonthlyBudget(pocketsData.pockets, budgetOverride)
+    }
 
     val monthShortNames = remember(isEn) { SakuDateUtils.monthShortNames(isEn) }
     val selectedMonthShortName = monthShortNames[(selectedMonth - 1).coerceIn(0, 11)]
@@ -212,7 +220,7 @@ fun ReportsScreen(
         onTabSelected = { tab ->
             when (tab) {
                 0 -> onNavigateToHome()
-                1 -> onNavigateToPockets()
+                1 -> onNavigateToCharts()
                 2 -> { /* already here */ }
                 3 -> onNavigateToProfile()
             }
@@ -266,7 +274,7 @@ fun ReportsScreen(
                                 incomeLabel = strings.income,
                                 balanceLabel = if (isEn) "Balance" else "Saldo",
                                 isEn = isEn,
-                                onClick = { showMonthPicker = true }
+                                onClick = onNavigateToMonthlyStatistics
                             )
                         }
                     }
@@ -274,10 +282,10 @@ fun ReportsScreen(
                     item(key = "reports_monthly_budget_card") {
                         AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
                             MonthlyBudgetCard(
-                                totalBudget = pocketsData.totalBudget,
+                                totalBudget = effectiveTotalBudget,
                                 monthlyExpense = monthlyStats.totalExpense,
                                 isEn = isEn,
-                                onClick = onNavigateToPockets
+                                onClick = onNavigateToBudgetAnalysis
                             )
                         }
                     }
@@ -622,17 +630,6 @@ private fun MonthlyBudgetCard(
 ) {
     val sakuColors = LocalSakuColors.current
     val remaining = totalBudget - monthlyExpense
-    val hasBudget = totalBudget > 0L
-    val usedFraction = if (hasBudget) (monthlyExpense.toFloat() / totalBudget.toFloat()).coerceIn(0f, 1f) else 0f
-    val usedPercent = if (hasBudget) ((monthlyExpense.toFloat() / totalBudget.toFloat()) * 100f).roundToInt().coerceAtLeast(0) else 0
-
-    val trackColor = if (sakuColors.isDark) Color(0xFF225241) else Color(0xFFD1D5DB)
-    val arcColor = when {
-        !hasBudget -> trackColor
-        monthlyExpense > totalBudget -> SakuExpenseRed
-        sakuColors.isDark -> SakuEmeraldLight
-        else -> SakuEmerald
-    }
     val dashedColor = sakuColors.border
 
     Column(
@@ -705,63 +702,12 @@ private fun MonthlyBudgetCard(
                 )
             }
 
-            Box(
-                modifier = Modifier.size(80.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokeWidth = 5.5.dp.toPx()
-                    val inset = strokeWidth / 2f
-                    val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                    drawArc(
-                        color = trackColor,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = strokeWidth)
-                    )
-                    if (hasBudget && usedFraction > 0f) {
-                        drawArc(
-                            color = arcColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f * usedFraction,
-                            useCenter = false,
-                            topLeft = Offset(inset, inset),
-                            size = arcSize,
-                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                        )
-                    }
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                ) {
-                    Text(
-                        text = if (hasBudget) "$usedPercent%" else "--",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (hasBudget && monthlyExpense > totalBudget) SakuExpenseRed else sakuColors.textDark,
-                        style = ReportsTabularStyle,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = if (hasBudget) {
-                            if (isEn) "Used" else "Terpakai"
-                        } else {
-                            if (isEn) "Settings" else "Pengaturan"
-                        },
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = sakuColors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
+            LiquidWaveProgressCircle(
+                totalBudget = totalBudget,
+                spentAmount = monthlyExpense,
+                isEn = isEn,
+                size = 82.dp
+            )
         }
     }
 }

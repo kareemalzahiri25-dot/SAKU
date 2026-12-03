@@ -1,7 +1,12 @@
 package com.saku.app.ui.reports
 
 import com.saku.app.data.CategoryType
+import com.saku.app.data.PocketCategory
+import com.saku.app.data.PocketDetailItem
 import com.saku.app.data.TransactionItem
+import com.saku.app.data.preference.HomeBalanceMode
+import com.saku.app.ui.theme.SakuEmerald
+import com.saku.app.ui.theme.SakuMint
 import com.saku.app.util.SakuDateUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -109,5 +114,82 @@ class SakuDateUtilsAndReportsTest {
         assertEquals("Selasa", SakuDateUtils.weekdayNameForDate(2026, 12, 1, isEn = false))
         assertEquals("Rabu", SakuDateUtils.weekdayNameForDate(2026, 12, 2, isEn = false))
         assertEquals("Wed", SakuDateUtils.weekdayNameForDate(2026, 12, 2, isEn = true))
+    }
+
+    @Test
+    fun budgetMetricsAndFormatting_computeRemainingPercentAndOverbudgetStates() {
+        val m1 = computeBudgetMetrics(budget = 90_330_000L, spent = 63_300L)
+        assertEquals(90_266_700L, m1.remaining)
+        assertEquals("99,93%", formatRemainingPercentText(m1, isEn = false))
+        assertEquals("99.93%", formatRemainingPercentText(m1, isEn = true))
+        assertTrue(!m1.isOverBudget && !m1.isWarning)
+
+        val m2 = computeBudgetMetrics(budget = 330_000L, spent = 63_300L)
+        assertEquals(266_700L, m2.remaining)
+        assertEquals("80,82%", formatRemainingPercentText(m2, isEn = false))
+
+        val mFull = computeBudgetMetrics(budget = 90_000_000L, spent = 0L)
+        assertEquals("100%", formatRemainingPercentText(mFull, isEn = false))
+
+        val mWarning = computeBudgetMetrics(budget = 1_000_000L, spent = 850_000L)
+        assertTrue(mWarning.isWarning && !mWarning.isOverBudget)
+
+        val mOver = computeBudgetMetrics(budget = 500_000L, spent = 600_000L)
+        assertTrue(mOver.isOverBudget)
+        assertEquals(-100_000L, mOver.remaining)
+        assertEquals("0%", formatRemainingPercentText(mOver, isEn = false))
+
+        val mEmpty = computeBudgetMetrics(budget = 0L, spent = 0L)
+        assertEquals("--", formatRemainingPercentText(mEmpty, isEn = false))
+    }
+
+    @Test
+    fun monthlyStatisticsRows_filterByYearAndSortNewestFirst() {
+        val dec26 = SakuDateUtils.parseDateTextToMillis("02 Des 2026, 10:00")
+        val nov26 = SakuDateUtils.parseDateTextToMillis("15 Nov 2026, 12:00")
+        val dec25 = SakuDateUtils.parseDateTextToMillis("20 Des 2025, 09:00")
+
+        val txs = listOf(
+            TransactionItem("1", "Belanja", "", -63_300L, true, CategoryType.GENERAL, "Belanja", "02 Des 2026, 10:00", timestampMillis = dec26),
+            TransactionItem("2", "Bonus", "", 9_000L, false, CategoryType.INCOME, "", "02 Des 2026, 10:00", timestampMillis = dec26),
+            TransactionItem("3", "Makan", "", -100_000L, true, CategoryType.FOOD, "Pokok", "15 Nov 2026, 12:00", timestampMillis = nov26),
+            TransactionItem("4", "Gaji", "", 5_000_000L, false, CategoryType.INCOME, "", "20 Des 2025, 09:00", timestampMillis = dec25)
+        )
+
+        val allRows = buildMonthlyStatisticsRows(txs, yearFilter = null)
+        assertEquals(3, allRows.size)
+        assertEquals(2026, allRows[0].year)
+        assertEquals(12, allRows[0].month)
+        assertEquals(-54_300L, allRows[0].balance)
+        assertEquals(2026, allRows[1].year)
+        assertEquals(11, allRows[1].month)
+        assertEquals(2025, allRows[2].year)
+
+        val rows2026 = buildMonthlyStatisticsRows(txs, yearFilter = 2026)
+        assertEquals(2, rows2026.size)
+        assertTrue(rows2026.all { it.year == 2026 })
+    }
+
+    @Test
+    fun monthlyPocketExpensesAndEffectiveBudget_aggregateCorrectly() {
+        val dec26 = SakuDateUtils.parseDateTextToMillis("02 Des 2026, 10:00")
+        val nov26 = SakuDateUtils.parseDateTextToMillis("02 Nov 2026, 10:00")
+        val pockets = listOf(
+            PocketDetailItem("p1", "Belanja", PocketCategory.KEINGINAN, 63_300L, 330_000L, 266_700L, "Aman", SakuEmerald, SakuMint, SakuEmerald, SakuMint),
+            PocketDetailItem("p2", "Hiburan", PocketCategory.KEINGINAN, 0L, 90_000_000L, 90_000_000L, "Aman", SakuEmerald, SakuMint, SakuEmerald, SakuMint)
+        )
+        val txs = listOf(
+            TransactionItem("1", "Mart", "", -63_300L, true, CategoryType.GENERAL, "Belanja", "02 Des 2026, 10:00", timestampMillis = dec26),
+            TransactionItem("2", "Mart Lalu", "", -50_000L, true, CategoryType.GENERAL, "Belanja", "02 Nov 2026, 10:00", timestampMillis = nov26)
+        )
+
+        val decExpenses = buildMonthlyPocketExpenses(txs, pockets, 2026, 12)
+        assertEquals(63_300L, decExpenses["p1"])
+        assertEquals(0L, decExpenses["p2"])
+
+        assertEquals(90_330_000L, resolveEffectiveMonthlyBudget(pockets, null))
+        assertEquals(50_000_000L, resolveEffectiveMonthlyBudget(pockets, 50_000_000L))
+        assertEquals(HomeBalanceMode.TOTAL, HomeBalanceMode.fromCode("total"))
+        assertEquals(HomeBalanceMode.MONTHLY, HomeBalanceMode.fromCode("unknown"))
     }
 }

@@ -120,7 +120,7 @@ class MainScreenTest {
         composeTestRule.onNodeWithText("Kebutuhan Pokok").assertDoesNotExist()
         composeTestRule.onNodeWithText("Makan & Minum").assertDoesNotExist()
         composeTestRule.onNodeWithText("Riwayat").assertExists()
-        composeTestRule.onNodeWithText("Kantong").assertExists()
+        composeTestRule.onNodeWithText("Grafik").assertExists()
         composeTestRule.onNodeWithText("Tambah").assertExists()
         composeTestRule.onNodeWithText("Laporan").assertExists()
         composeTestRule.onNodeWithText("Profil").assertExists()

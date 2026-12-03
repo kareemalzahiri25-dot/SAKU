@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.saku.app.data.localization.LocalAppStrings
+import com.saku.app.data.localization.navCharts
 import com.saku.app.ui.main.SakuBottomNavigation
 import com.saku.app.ui.theme.SakuDarkGreen
 import com.saku.app.ui.theme.SakuEmerald
@@ -362,8 +363,8 @@ fun SakuNavigationRail(
                     onClick = { onTabSelected(0) }
                 )
                 RailNavItem(
-                    label = strings.navPocket,
-                    iconRes = SakuIcons.Pockets,
+                    label = strings.navCharts,
+                    iconRes = SakuIcons.Charts,
                     isSelected = selectedTab == 1,
                     onClick = { onTabSelected(1) }
                 )

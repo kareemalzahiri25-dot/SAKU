@@ -233,6 +233,7 @@ fun AddTransactionScreen(
     initialTab: Int = 0, // 0 = Scan Struk, 1 = Input Manual
     onNavigateBack: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
+    onNavigateToCharts: () -> Unit = {},
     onNavigateToPockets: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
@@ -651,7 +652,7 @@ fun AddTransactionScreen(
         onTabSelected = { tab ->
             when (tab) {
                 0 -> onNavigateToHome()
-                1 -> onNavigateToPockets()
+                1 -> onNavigateToCharts()
                 2 -> onNavigateToReports()
                 3 -> onNavigateToProfile()
             }

@@ -108,7 +108,9 @@ import com.saku.app.data.localization.EnglishStrings
 import com.saku.app.data.localization.LocalAppStrings
 import com.saku.app.data.localization.homeLedgerUi
 import com.saku.app.data.localization.localizeTransactionTitle
+import com.saku.app.data.localization.navCharts
 import com.saku.app.data.preference.AppPreferences
+import com.saku.app.data.preference.HomeBalanceMode
 import com.saku.app.data.toDetail
 import com.saku.app.ui.common.AdaptiveCenteredItem
 import com.saku.app.ui.common.SakuAdaptiveInfo
@@ -216,6 +218,15 @@ internal fun DashboardContent(
     val resolvedRepository = repository ?: remember(context, isPreview) {
         if (isPreview) DefaultDataRepository() else DefaultDataRepository.getInstance(context)
     }
+    val resolvedPrefs = remember(context, isPreview) {
+        if (isPreview) null else AppPreferences.getInstance(context)
+    }
+    val homeBalanceVisible by (resolvedPrefs?.homeBalanceVisible?.collectAsState()
+        ?: remember { mutableStateOf(true) })
+    val homeBalanceMode by (resolvedPrefs?.homeBalanceMode?.collectAsState()
+        ?: remember { mutableStateOf(HomeBalanceMode.MONTHLY) })
+    val hideHomeTotalAmount by (resolvedPrefs?.hideHomeTotalAmount?.collectAsState()
+        ?: remember { mutableStateOf(false) })
     val strings = LocalAppStrings.current
     val isEn = strings == EnglishStrings
     val snackbarHostState = remember { SnackbarHostState() }
@@ -254,6 +265,24 @@ internal fun DashboardContent(
         monthTransactions.filter { it.isExpense }.sumOf { abs(it.amount) }
     }
     val monthNetBalance = monthIncome - monthExpense
+    val totalAllNetBalance = remember(allTransactions) {
+        var inc = 0L
+        var exp = 0L
+        for (tx in allTransactions) {
+            if (tx.isExpense) exp += abs(tx.amount) else inc += abs(tx.amount)
+        }
+        inc - exp
+    }
+    val displayedHeaderBalance = if (homeBalanceMode == HomeBalanceMode.TOTAL) {
+        totalAllNetBalance
+    } else {
+        monthNetBalance
+    }
+    val displayedBalanceLabel = if (homeBalanceMode == HomeBalanceMode.TOTAL) {
+        if (isEn) "Total Balance" else "Saldo total"
+    } else {
+        strings.homeLedgerUi.ledgerBalance
+    }
 
     val dailyTotalsMap = remember(monthTransactions) {
         val map = mutableMapOf<Int, DayAggregate>()
@@ -320,7 +349,7 @@ internal fun DashboardContent(
             selectedTab = tab
             when (tab) {
                 0 -> { /* already on Riwayat */ }
-                1 -> onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
+                1 -> onItemClick(com.saku.app.Charts)
                 2 -> onItemClick(com.saku.app.Reports(initialTab = 0))
                 3 -> onItemClick(com.saku.app.Profile)
             }
@@ -348,7 +377,10 @@ internal fun DashboardContent(
                 monthShortName = monthShortName,
                 monthExpense = monthExpense,
                 monthIncome = monthIncome,
-                monthBalance = monthNetBalance,
+                monthBalance = displayedHeaderBalance,
+                balanceLabel = displayedBalanceLabel,
+                showBalanceColumn = homeBalanceVisible,
+                maskAmounts = hideHomeTotalAmount,
                 isSearchOpen = isSearchOpen,
                 isCalendarOpen = isCalendarOpen,
                 searchQuery = searchQuery,
@@ -565,6 +597,10 @@ internal fun DashboardContent(
                     showQuickMenuSheet = false
                     onItemClick(com.saku.app.CreatePocket)
                 },
+                onPocketsClick = {
+                    showQuickMenuSheet = false
+                    onItemClick(com.saku.app.PocketsAndAssets(initialTab = 0))
+                },
                 onExcelClick = {
                     showQuickMenuSheet = false
                     showExcelExportSheet = true
@@ -606,6 +642,9 @@ private fun MoneyManagerHeader(
     monthExpense: Long,
     monthIncome: Long,
     monthBalance: Long,
+    balanceLabel: String = "Saldo",
+    showBalanceColumn: Boolean = true,
+    maskAmounts: Boolean = false,
     isSearchOpen: Boolean,
     isCalendarOpen: Boolean,
     searchQuery: String,
@@ -799,6 +838,7 @@ private fun MoneyManagerHeader(
                             amount = monthExpense,
                             labelColor = headerMutedInk,
                             amountColor = headerInk,
+                            maskAmount = maskAmounts,
                             modifier = Modifier.weight(1f)
                         )
                         HeaderMetricColumn(
@@ -806,18 +846,22 @@ private fun MoneyManagerHeader(
                             amount = monthIncome,
                             labelColor = headerMutedInk,
                             amountColor = headerInk,
+                            maskAmount = maskAmounts,
                             modifier = Modifier.weight(1f)
                         )
-                        HeaderMetricColumn(
-                            label = strings.homeLedgerUi.ledgerBalance,
-                            amount = monthBalance,
-                            labelColor = headerMutedInk,
-                            amountColor = when {
-                                monthBalance < 0L -> if (isDark) Color(0xFFFCA5A5) else SakuExpenseRed
-                                else -> headerInk
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
+                        if (showBalanceColumn) {
+                            HeaderMetricColumn(
+                                label = balanceLabel,
+                                amount = monthBalance,
+                                labelColor = headerMutedInk,
+                                amountColor = when {
+                                    monthBalance < 0L && !maskAmounts -> if (isDark) Color(0xFFFCA5A5) else SakuExpenseRed
+                                    else -> headerInk
+                                },
+                                maskAmount = maskAmounts,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
@@ -944,9 +988,10 @@ private fun HeaderMetricColumn(
     amount: Long,
     labelColor: Color,
     amountColor: Color,
+    maskAmount: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val displayText = formatLedgerAmount(amount)
+    val displayText = if (maskAmount) "••••" else formatLedgerAmount(amount)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.semantics(mergeDescendants = true) {
@@ -1508,6 +1553,7 @@ private fun QuickMenuSheetContent(
     onScanClick: () -> Unit,
     onAssetsClick: () -> Unit,
     onCreatePocketClick: () -> Unit,
+    onPocketsClick: () -> Unit,
     onExcelClick: () -> Unit,
     onBrandInfoClick: () -> Unit
 ) {
@@ -1631,6 +1677,12 @@ private fun QuickMenuSheetContent(
                     modifier = Modifier.weight(1f)
                 )
             }
+            QuickMenuTile(
+                label = strings.myPocketsSection,
+                iconRes = SakuIcons.Pockets,
+                onClick = onPocketsClick,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -2087,11 +2139,11 @@ fun SakuBottomNavigation(
                         onClick = { onTabSelected(0) }
                     )
 
-                    // Item 1: Kantong
+                    // Item 1: Grafik
                     BottomNavItem(
                         modifier = Modifier.weight(1f),
-                        label = strings.navPocket,
-                        iconRes = SakuIcons.Pockets,
+                        label = strings.navCharts,
+                        iconRes = SakuIcons.Charts,
                         isSelected = selectedTab == 1,
                         onClick = { onTabSelected(1) }
                     )

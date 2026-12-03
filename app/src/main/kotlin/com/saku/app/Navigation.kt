@@ -14,6 +14,8 @@ import com.saku.app.ui.auth.ForgotPasswordScreen
 import com.saku.app.ui.auth.LoginScreen
 import com.saku.app.ui.auth.OtpVerificationScreen
 import com.saku.app.ui.auth.RegisterScreen
+import com.saku.app.ui.charts.CategoryChartDetailScreen
+import com.saku.app.ui.charts.ChartsScreen
 import com.saku.app.ui.main.MainScreen
 import com.saku.app.ui.pockets.CreatePocketScreen
 import com.saku.app.ui.pockets.PocketsAndAssetsScreen
@@ -23,6 +25,10 @@ import com.saku.app.ui.profile.BudgetCategoriesScreen
 import com.saku.app.ui.profile.EditProfileScreen
 import com.saku.app.ui.profile.GeminiApiScreen
 import com.saku.app.ui.profile.ProfileScreen
+import com.saku.app.ui.reports.BudgetAnalysisScreen
+import com.saku.app.ui.reports.BudgetSettingsScreen
+import com.saku.app.ui.reports.HomeDisplaySettingsScreen
+import com.saku.app.ui.reports.MonthlyStatisticsScreen
 import com.saku.app.ui.reports.ReportsScreen
 import com.saku.app.ui.transaction.AddTransactionScreen
 import com.saku.app.ui.transaction.TransactionDetailScreen
@@ -44,6 +50,39 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                     MainScreen(onItemClick = { navKey -> backStack.add(navKey) })
                 }
 
+                // 1b. Page Grafik (Donut Kategori, Sub-periode, Grafik Tren & Drill-down)
+                entry<Charts> {
+                    ChartsScreen(
+                        onNavigateToHome = {
+                            backStack.clear()
+                            backStack.add(Main)
+                        },
+                        onNavigateToReports = {
+                            backStack.clear()
+                            backStack.add(Reports(initialTab = 0))
+                        },
+                        onNavigateToProfile = {
+                            backStack.clear()
+                            backStack.add(Profile)
+                        },
+                        onNavigateToAdd = { backStack.add(AddTransaction(initialTab = 0)) },
+                        onCategoryClick = { detailRoute ->
+                            backStack.add(detailRoute)
+                        }
+                    )
+                }
+
+                // 1c. Page Detail Grafik per Kategori
+                entry<CategoryChartDetail> { key ->
+                    CategoryChartDetailScreen(
+                        route = key,
+                        onNavigateBack = { backStack.removeLastOrNull() },
+                        onTransactionClick = { detail ->
+                            backStack.add(detail)
+                        }
+                    )
+                }
+
                 // 2. Page Kantong Saya (Frame 380)
                 entry<PocketsAndAssets> { key ->
                     PocketsAndAssetsScreen(
@@ -55,6 +94,10 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         onNavigateToHome = {
                             backStack.clear()
                             backStack.add(Main)
+                        },
+                        onNavigateToCharts = {
+                            backStack.clear()
+                            backStack.add(Charts)
                         },
                         onNavigateToReports = {
                             backStack.clear()
@@ -99,6 +142,10 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                             backStack.clear()
                             backStack.add(Main)
                         },
+                        onNavigateToCharts = {
+                            backStack.clear()
+                            backStack.add(Charts)
+                        },
                         onNavigateToPockets = {
                             backStack.clear()
                             backStack.add(PocketsAndAssets(initialTab = 0))
@@ -125,9 +172,19 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                             backStack.clear()
                             backStack.add(Main)
                         },
+                        onNavigateToCharts = {
+                            backStack.clear()
+                            backStack.add(Charts)
+                        },
                         onNavigateToPockets = {
                             backStack.clear()
                             backStack.add(PocketsAndAssets(initialTab = 0))
+                        },
+                        onNavigateToMonthlyStatistics = {
+                            backStack.add(MonthlyStatistics)
+                        },
+                        onNavigateToBudgetAnalysis = {
+                            backStack.add(BudgetAnalysis)
                         },
                         onNavigateToProfile = {
                             backStack.clear()
@@ -143,6 +200,36 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         onTransactionClick = { detail ->
                             backStack.add(detail)
                         }
+                    )
+                }
+
+                // 6a-1. Page Statistik Bulanan (Drill-down Analisis)
+                entry<MonthlyStatistics> {
+                    MonthlyStatisticsScreen(
+                        onNavigateBack = { backStack.removeLastOrNull() },
+                        onNavigateToHomeDisplaySettings = { backStack.add(HomeDisplaySettings) }
+                    )
+                }
+
+                // 6a-2. Page Pengaturan Halaman Beranda (dari Statistik Bulanan)
+                entry<HomeDisplaySettings> {
+                    HomeDisplaySettingsScreen(
+                        onNavigateBack = { backStack.removeLastOrNull() }
+                    )
+                }
+
+                // 6a-3. Page Detail Anggaran Bulanan (Drill-down Analisis)
+                entry<BudgetAnalysis> {
+                    BudgetAnalysisScreen(
+                        onNavigateBack = { backStack.removeLastOrNull() },
+                        onNavigateToBudgetSettings = { backStack.add(BudgetSettings) }
+                    )
+                }
+
+                // 6a-4. Page Pengaturan Anggaran (Semua Kantong)
+                entry<BudgetSettings> {
+                    BudgetSettingsScreen(
+                        onNavigateBack = { backStack.removeLastOrNull() }
                     )
                 }
 
@@ -174,6 +261,10 @@ fun MainNavigation(initialRoute: NavKey = Main) {
                         onNavigateToHome = {
                             backStack.clear()
                             backStack.add(Main)
+                        },
+                        onNavigateToCharts = {
+                            backStack.clear()
+                            backStack.add(Charts)
                         },
                         onNavigateToPockets = {
                             backStack.clear()

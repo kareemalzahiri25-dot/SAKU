@@ -120,6 +120,7 @@ fun PocketsAndAssetsScreen(
     @Suppress("UNUSED_PARAMETER") onNavigateToAddAsset: () -> Unit = {},
     onNavigateToAdd: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
+    onNavigateToCharts: () -> Unit = {},
     onNavigateToReports: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     dataRepository: DataRepository = DefaultDataRepository.getInstance(),
@@ -168,7 +169,7 @@ fun PocketsAndAssetsScreen(
         onTabSelected = { tabIndex ->
             when (tabIndex) {
                 0 -> onNavigateToHome()
-                1 -> { /* already here */ }
+                1 -> onNavigateToCharts()
                 2 -> onNavigateToReports()
                 3 -> onNavigateToProfile()
             }
