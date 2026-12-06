@@ -93,7 +93,8 @@ data class ExtractionMetadata(
     val fieldStatuses: Map<ReceiptField, FieldExtractionStatus> = emptyMap(),
     val fieldOrigins: Map<ReceiptField, FieldValueOrigin> = emptyMap(),
     val receiptImageUri: String? = null,
-    val isMockData: Boolean = true
+    val isMockData: Boolean = true,
+    val suggestedPocket: String? = null
 )
 
 data class ValidationResult(

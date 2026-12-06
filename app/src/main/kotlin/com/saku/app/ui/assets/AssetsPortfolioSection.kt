@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -99,17 +100,44 @@ fun LazyListScope.assetsPortfolioItems(
 
     item(key = "assets_list_header") {
         AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = horizontalPadding) {
-            Text(
-                text = if (isEn) "Asset List" else "Daftar Aset",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = sakuColors.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp)
-            )
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEn) "Asset List" else "Daftar Aset",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sakuColors.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (assetsData.assets.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(sakuColors.pillBg)
+                            .clickable(role = Role.Button, onClick = onAddAssetClick)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = addAssetLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = sakuColors.pillText,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
     }
 

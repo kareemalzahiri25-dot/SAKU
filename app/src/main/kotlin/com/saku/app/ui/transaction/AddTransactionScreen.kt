@@ -356,25 +356,43 @@ fun AddTransactionScreen(
     val hasGeminiKey = savedGeminiApiKey.isNotBlank()
 
     val localProcessor = remember { LocalOCRProcessor() }
-    val geminiProcessor = remember { GeminiReceiptProcessor() }
+    val geminiProcessor = remember(context) {
+        GeminiReceiptProcessor(
+            context = context,
+            apiKeyProvider = { appPreferences.geminiApiKey.value }
+        )
+    }
 
     fun activeProcessor() = if (ocrEngine == 1) geminiProcessor else localProcessor
 
-    fun startMockReceiptProcessing(uri: Uri?) {
+    fun startReceiptProcessing(uri: Uri?) {
         processingJob?.cancel()
         val processor = activeProcessor()
         activeProcessingStep = 0
         scannerStage = ScannerStage.PROCESSING
         processingJob = scope.launch {
-            val result = processor.processReceipt(
-                imageUri = uri,
-                availablePockets = availablePocketNames,
-                isEn = isEn,
-                onStepChanged = { step -> activeProcessingStep = step }
-            )
-            scannedReceiptData = result
-            ocrNotes = ""
-            scannerStage = ScannerStage.RESULT
+            try {
+                val result = processor.processReceipt(
+                    imageUri = uri,
+                    availablePockets = availablePocketNames,
+                    isEn = isEn,
+                    onStepChanged = { step -> activeProcessingStep = step }
+                )
+                scannedReceiptData = result
+                val suggestedPocket = result.metadata.suggestedPocket
+                if (!suggestedPocket.isNullOrBlank() && suggestedPocket in availablePocketNames) {
+                    ocrPocket = suggestedPocket
+                }
+                ocrNotes = ""
+                scannerStage = ScannerStage.RESULT
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                scannerStage = ScannerStage.CAPTURE
+                snackbarHostState.showSnackbar(
+                    e.message ?: if (isEn) "Failed to scan receipt." else "Gagal memindai struk."
+                )
+            }
         }
     }
 
@@ -483,7 +501,7 @@ fun AddTransactionScreen(
         capturedReceiptUri = uri
         scannedReceiptData = null
         showZoomReceiptDialog = false
-        startMockReceiptProcessing(uri)
+        startReceiptProcessing(uri)
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -600,8 +618,25 @@ fun AddTransactionScreen(
             isEn = isEn,
             isDirectAssetExpense = isDirectAsset
         )
-        // Strict isolation: prototype mock data is NEVER persisted to production DataRepository/Room.
-        prototypeSavePreview = submission
+        if (submission.isMockPrototype) {
+            // Strict isolation: prototype mock data is NEVER persisted to production DataRepository/Room.
+            prototypeSavePreview = submission
+        } else {
+            submitTransactionWithOverbudgetCheck(
+                title = submission.title,
+                amount = submission.amount,
+                txIsExpense = submission.isExpense,
+                categoryType = submission.categoryType,
+                pocketName = submission.pocketName,
+                dateText = submission.dateText,
+                notes = submission.notes,
+                method = submission.paymentMethod,
+                timestampMillis = submission.timestampMillis,
+                assetId = submission.assetId,
+                proofUri = capturedReceiptUri,
+                isDirectAssetExpense = submission.isDirectAssetExpense
+            )
+        }
     }
 
     val currentReceiptData = scannedReceiptData
@@ -797,11 +832,11 @@ fun AddTransactionScreen(
                             onCameraClick = { launchSystemCamera(target = 0) },
                             onGalleryClick = { launchGalleryPicker(target = 0) },
                             onProcessRetainedPhotoClick = {
-                                startMockReceiptProcessing(capturedReceiptUri)
+                                startReceiptProcessing(capturedReceiptUri)
                             },
                             onSwitchToLocalWithPhotoClick = {
                                 ocrEngine = 0
-                                startMockReceiptProcessing(capturedReceiptUri)
+                                startReceiptProcessing(capturedReceiptUri)
                             }
                         )
                     }

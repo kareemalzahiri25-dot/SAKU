@@ -97,13 +97,11 @@ class ReceiptModelsTest {
         assertEquals(listOf(0, 1), localStepsSeen)
         assertEquals(ScannerMode.LOCAL_OCR, localResult.metadata.source)
 
-        val geminiStepsSeen = mutableListOf<Int>()
         val geminiProcessor = GeminiReceiptProcessor()
         assertEquals(4, geminiProcessor.processingSteps(isEn = false).size)
-        val geminiResult = geminiProcessor.processReceipt(null, emptyList(), isEn = false) {
-            geminiStepsSeen += it
-        }
-        assertEquals(listOf(0, 1, 2, 3), geminiStepsSeen)
-        assertEquals(ScannerMode.GEMINI_AI, geminiResult.metadata.source)
+        val error = runCatching {
+            geminiProcessor.processReceipt(null, emptyList(), isEn = false) {}
+        }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
     }
 }

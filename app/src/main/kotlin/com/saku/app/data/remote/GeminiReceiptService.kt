@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.saku.app.data.CategoryType
+import com.saku.app.data.scanner.PaymentMethodOption
 import com.saku.app.util.SakuDateUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,6 +16,13 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class GeminiReceiptLineItem(
+    val name: String,
+    val quantity: Int = 1,
+    val unitPrice: Long = 0L,
+    val itemCategory: String = ""
+)
+
 data class GeminiReceiptResult(
     val merchant: String,
     val amount: Long,
@@ -22,7 +30,16 @@ data class GeminiReceiptResult(
     val timestampMillis: Long,
     val notes: String,
     val suggestedPocket: String?,
-    val categoryType: CategoryType
+    val categoryType: CategoryType,
+    val isReceipt: Boolean = true,
+    val isExpense: Boolean = true,
+    val timeText: String = "",
+    val subtotal: Long? = null,
+    val discount: Long? = null,
+    val tax: Long? = null,
+    val additionalFee: Long? = null,
+    val paymentMethod: PaymentMethodOption? = null,
+    val items: List<GeminiReceiptLineItem> = emptyList()
 )
 
 sealed interface GeminiResult<out T> {
@@ -32,12 +49,12 @@ sealed interface GeminiResult<out T> {
 
 /**
  * Klien REST ringan untuk memverifikasi API Key Gemini dan memindai foto struk belanja
- * menggunakan Gemini Vision (gemini-2.5-flash) tanpa dependensi SDK tambahan.
+ * menggunakan Gemini Vision (gemini-3.5-flash-lite) tanpa dependensi SDK tambahan.
  */
 object GeminiReceiptService {
 
     private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
-    private const val MODEL_NAME = "gemini-2.5-flash"
+    private const val MODEL_NAME = "gemini-3.5-flash-lite"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
 
@@ -122,13 +139,16 @@ object GeminiReceiptService {
 
             val responseBody = readStream(connection.inputStream)
             val parsed = parseScanResponse(responseBody, availablePockets, isEn)
-            if (parsed != null) {
-                GeminiResult.Success(parsed)
-            } else {
-                GeminiResult.Error(
+            when {
+                parsed == null -> GeminiResult.Error(
                     if (isEn) "Could not extract receipt details from this image."
                     else "Struk tidak dapat dibaca dari gambar ini."
                 )
+                !parsed.isReceipt -> GeminiResult.Error(
+                    if (isEn) "This image does not appear to be a shopping receipt or payment proof."
+                    else "Foto ini tampaknya bukan struk belanja atau bukti transaksi."
+                )
+                else -> GeminiResult.Success(parsed)
             }
         } catch (e: Exception) {
             GeminiResult.Error(
@@ -148,15 +168,27 @@ object GeminiReceiptService {
         val pocketsList = availablePockets.joinToString(", ")
         val languageHint = if (isEn) "English" else "Indonesian"
         val prompt = """
-            Analyze this shopping receipt image and extract transaction details into JSON.
+            Analyze this image carefully. Determine if it is a shopping receipt, invoice, or payment proof.
             Return ONLY a JSON object with these exact keys:
-            - "merchant": string (store/merchant name, e.g. "Superindo", "Alfamart")
+            - "isReceipt": boolean (true if this is a receipt/invoice/payment proof with readable transaction info, false if it is a random photo, selfie, scenery, or unreadable)
+            - "merchant": string (store/merchant name, e.g. "Superindo", "Alfamart", or "" if not a receipt)
+            - "isExpense": boolean (true for purchase/payment, false for refund/income)
             - "amount": integer (grand total amount in IDR without dots, commas, or currency symbols; 0 if unreadable)
+            - "subtotal": integer or null (subtotal before discount/tax if shown)
+            - "discount": integer or null (total discount amount as positive integer if shown)
+            - "tax": integer or null (PPN/tax/service tax amount if shown)
+            - "additionalFee": integer or null (service/delivery/admin fee if shown)
+            - "paymentMethod": string (one of "CASH", "TRANSFER", "QRIS", "DEBIT", "CREDIT", or "" if unknown)
             - "isoDate": string (transaction date & time in "yyyy-MM-dd HH:mm" or "yyyy-MM-dd" format if visible, or "" if not visible)
             - "date": string (human-readable date & time e.g. "21 Nov 2026, 14:30", or "" if not visible)
             - "notes": string (brief summary of main purchased items in $languageHint, max 80 chars)
             - "category": string, MUST be one of: "FOOD", "TRANSPORT", "ENTERTAINMENT", "INCOME", "GENERAL"
             - "pocket": string, pick the best matching pocket from: [$pocketsList]
+            - "items": array of objects, each with:
+              - "name": string (item name)
+              - "quantity": integer (at least 1)
+              - "unitPrice": integer (price per unit in IDR; if only line total is shown, divide by quantity)
+              - "itemCategory": string (short category label in $languageHint)
         """.trimIndent()
 
         val inlineData = JSONObject()
@@ -206,9 +238,17 @@ object GeminiReceiptService {
                 .trim()
 
             val json = JSONObject(cleanedJson)
+            val isReceipt = json.optBoolean("isReceipt", true)
             val merchant = json.optString("merchant", "").trim()
                 .ifBlank { if (isEn) "Scanned Receipt" else "Struk Belanja" }
+            val isExpense = json.optBoolean("isExpense", true)
             val amount = json.optLong("amount", 0L).coerceAtLeast(0L)
+            val subtotal = json.optPositiveNullableLong("subtotal")
+            val discount = json.optPositiveNullableLong("discount")
+            val tax = json.optPositiveNullableLong("tax")
+            val additionalFee = json.optPositiveNullableLong("additionalFee")
+            val paymentMethod = parsePaymentMethod(json.optString("paymentMethod", ""))
+
             val nowMillis = fallbackMillis
             val isoDateRaw = json.optString("isoDate", "").trim()
             val dateRaw = json.optString("date", "").trim()
@@ -218,6 +258,8 @@ object GeminiReceiptService {
                 else -> nowMillis
             }
             val date = SakuDateUtils.formatTimestamp(timestampMillis, isEn)
+            val timeText = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                .format(java.util.Date(timestampMillis))
             val notes = json.optString("notes", "").trim()
             val categoryStr = json.optString("category", "GENERAL").uppercase()
             val categoryType = runCatching { CategoryType.valueOf(categoryStr) }
@@ -227,6 +269,28 @@ object GeminiReceiptService {
                 it.equals(pocketRaw, ignoreCase = true)
             }
 
+            val itemsArray = json.optJSONArray("items")
+            val parsedItems = buildList {
+                if (itemsArray != null) {
+                    for (i in 0 until itemsArray.length()) {
+                        val obj = itemsArray.optJSONObject(i) ?: continue
+                        val name = obj.optString("name", "").trim()
+                        if (name.isBlank()) continue
+                        val qty = obj.optInt("quantity", 1).coerceAtLeast(1)
+                        val unitPrice = obj.optLong("unitPrice", 0L).coerceAtLeast(0L)
+                        val itemCategory = obj.optString("itemCategory", "").trim()
+                        add(
+                            GeminiReceiptLineItem(
+                                name = name,
+                                quantity = qty,
+                                unitPrice = unitPrice,
+                                itemCategory = itemCategory
+                            )
+                        )
+                    }
+                }
+            }
+
             GeminiReceiptResult(
                 merchant = merchant,
                 amount = amount,
@@ -234,7 +298,16 @@ object GeminiReceiptService {
                 timestampMillis = timestampMillis,
                 notes = notes,
                 suggestedPocket = matchedPocket,
-                categoryType = categoryType
+                categoryType = categoryType,
+                isReceipt = isReceipt,
+                isExpense = isExpense,
+                timeText = timeText,
+                subtotal = subtotal,
+                discount = discount,
+                tax = tax,
+                additionalFee = additionalFee,
+                paymentMethod = paymentMethod,
+                items = parsedItems
             )
         } catch (e: Exception) {
             e.printStackTrace()
@@ -298,6 +371,23 @@ object GeminiReceiptService {
             } else {
                 if (isEn) "Gemini API error ($statusCode)." else "Error Gemini API ($statusCode)."
             }
+        }
+    }
+
+    private fun JSONObject.optPositiveNullableLong(key: String): Long? {
+        if (!has(key) || isNull(key)) return null
+        val value = optLong(key, -1L)
+        return if (value > 0L) value else null
+    }
+
+    private fun parsePaymentMethod(raw: String): PaymentMethodOption? {
+        return when (raw.trim().uppercase()) {
+            "CASH", "TUNAI" -> PaymentMethodOption.CASH
+            "TRANSFER", "BANK_TRANSFER" -> PaymentMethodOption.TRANSFER
+            "QRIS" -> PaymentMethodOption.QRIS
+            "DEBIT" -> PaymentMethodOption.DEBIT
+            "CREDIT", "KREDIT", "CREDIT_CARD" -> PaymentMethodOption.CREDIT
+            else -> null
         }
     }
 }

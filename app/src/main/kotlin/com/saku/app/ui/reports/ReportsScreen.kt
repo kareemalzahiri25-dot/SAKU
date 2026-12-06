@@ -293,34 +293,6 @@ fun ReportsScreen(
                     // ==========================================
                     // TAB 1: REKENING (Portofolio Aset)
                     // ==========================================
-                    item(key = "reports_accounts_add_row") {
-                        AdaptiveCenteredItem(maxWidth = maxContentWidth, horizontalPadding = hPad) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = 44.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(sakuColors.pillBg)
-                                        .clickable(role = Role.Button, onClick = onNavigateToAddAsset)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = strings.btnAddAsset,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = sakuColors.pillText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
-
                     assetsPortfolioItems(
                         assetsData = assetsData,
                         columns = assetColumns,
